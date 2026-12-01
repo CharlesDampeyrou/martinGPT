@@ -1,0 +1,7 @@
+{$DOMAIN}
+
+encode gzip
+
+# Par défaut le site complet (service `app`) ; le service `caddy-api`
+# (profil docker "api") surcharge UPSTREAM avec api:8000.
+reverse_proxy {$UPSTREAM:app:8000}

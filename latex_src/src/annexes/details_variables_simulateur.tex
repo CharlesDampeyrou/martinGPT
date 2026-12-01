@@ -1,0 +1,129 @@
+\label{annexe:details_variables_simulation}
+
+Les variables enregistrées par le simulateur peuvent être regroupées en 5 groupes :
+\begin{itemize}
+    \item Les variables d'état du système, tableau \ref{tab:details_variables_sim_etat_avion}
+    \item Les variables représentant les commandes de l'avion, tableau \ref{tab:details_variables_sim_commande}
+    \item Le plan de vol et les variables intermédiaires de contrôle, tableau \ref{tab:details_variables_sim_controle}
+    \item Les propriétés de l'avion et de son environnement, tableau \ref{tab:details_variables_sim_proprietes_avion_env}
+    \item Les variables intermédiaires utilisées lors de la simulation, tableau \ref{tab:details_variables_sim_var_intermediaires}
+\end{itemize}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{.7\textwidth}{|c|X|c|}
+        \hline
+        Variable & Description                                                                              & unité        \\ \hline \hline
+        $ub$     & \multirow{3}{\hsize}{Vitesse de l'avion par rapport au sol exprimé dans le repère avion} & $m.s^{-1}$   \\ \cline{1-1} \cline{3-3}
+        $vb$     &                                                                                          & $m.s^{-1}$   \\ \cline{1-1} \cline{3-3}
+        $wb$     &                                                                                          & $m.s^{-1}$   \\ \hline
+        $xe$     & Position de l'avion par rapport à sa posisiton de départ selon $\vec{x_0}$               & $m$          \\ \hline
+        $ye$     & Position de l'avion par rapport à sa posiiton de départ selon $\vec{y_0}$                & $m$          \\ \hline
+        $h$      & Altitude de l'avion                                                                      & $m$          \\ \hline
+        $pr$     & Taux de roulis selon l'axe $\vec{x_b}$                                                   & $rad.s^{-1}$ \\ \hline
+        $qr$     & Taux de tangage selon l'axe $\vec{y_b}$                                                  & $rad.s^{-1}$ \\ \hline
+        $rr$     & Taux de lacet selon l'axe $\vec{z_b}$                                                    & $rad.s^{-1}$ \\ \hline
+        $phir$   & Angle de gîte                                                                            & $rad$        \\ \hline
+        $thetar$ & Angle d'assiette                                                                         & $rad$        \\ \hline
+        $psir$   & Angle de cap                                                                             & $rad$        \\ \hline
+        $m$      & Masse de l'avion                                                                         & $kg$         \\ \hline
+        $fl$     & Position des volets                                                                      & $rad$        \\ \hline
+        $ice$    & Proportion de givrage sur l'avion                                                        & $\%$         \\ \hline
+        $ge$     & Position du train d'atterrissage                                                         & $\%$         \\ \hline
+    \end{tabularx}
+    \caption{Variables d'état de l'avion}
+    \label{tab:details_variables_sim_etat_avion}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{.7\textwidth}{|c|X|c|}
+        \hline
+        Variables & Description                                                   & unité   \\ \hline \hline
+        $dEr$     & Gouverne de profondeur, positif : bord de fuite vers le bas   & $rad$   \\ \hline
+        $dAr$     & Aileron, positif : bord de fuite gauche vers le bas           & $rad$   \\ \hline
+        $dRr$     & Gouverne de direction, positif : bord de fuite vers la gauche & $rad$   \\ \hline
+        $dT$      & Position de la manette des gaz                                & $\%$    \\ \hline
+        $dASr$    & Spoiler asymétriques                                          & $rad$   \\ \hline
+        $dFr$     & Commande de la position des volets                            & $rad$   \\ \hline
+        $dSr$     & Stabilisateur en tangage                                      & $rad$   \\ \hline
+        $dGe$     & Commande des trains d'atterrissage                            & booléen \\ \hline
+    \end{tabularx}
+    \caption{Variables des commandes de l'avion}
+    \label{tab:details_variables_sim_commande}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{|c|c|c|}
+        \hline
+        Variable  & Description                                  & unité      \\ \hline \hline
+        $tphir$   & Angle de gîte cible                          & $rad$      \\ \hline
+        $tgammar$ & Angle de pente cible                         & $rad$      \\ \hline
+        $gammar$  & Angle de pente                               & $rad$      \\ \hline
+        $xir$     & Angle de route                               & $rad$      \\ \hline
+        $tas$     & Vitesse de l'avion par rapport à l'air       & $m.s^{-1}$ \\ \hline
+        $txir$    & Angle de route cible                         & $rad$      \\ \hline
+        $ttas$    & Vitesse de l'avion par rapport à l'air cible & $m.s^{-1}$ \\ \hline
+        $th$      & Altitude cible                               & $m$        \\ \hline
+        $tfl$     & Instruction de position des volets           & $rad$      \\ \hline
+    \end{tabular}
+    \caption{Plan de vol et variables intermédiaires servant au contrôle}
+    \label{tab:details_variables_sim_controle}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{|c|c|c|}
+        \hline
+        Variable     & Description                          & unité              \\ \hline \hline
+        $rho$        & Densité de l'air                     & $kg.m^{-3}$        \\ \hline
+        $p$          & Pression de l'air                    & $Pa$               \\ \hline
+        $temp$       & Température de l'air                 & $K$                \\ \hline
+        $S$          & Surface des ailes                    & $m^2$              \\ \hline
+        $b$          & Envergure                            & $m$                \\ \hline
+        $cBar$       & Corde moyenne aérodynamique          & $m$                \\ \hline
+        $sfc$        & Consommation spécifique en carburant & $kg.N^{-1}.s^{-1}$ \\ \hline
+        $Turbulence$ & Présence de turbulence               & booléen            \\ \hline
+        $Icing$      & Présence de givrage                  & booléen            \\ \hline
+    \end{tabular}
+    \caption{Propriétés de l'avion et de son environnement}
+    \label{tab:details_variables_sim_proprietes_avion_env}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{|c|c|c|}
+        \hline
+        Variable & Description                             & unité        \\ \hline \hline
+        time     & Temps depuis le début de la simulation  & $s$          \\ \hline
+        $cx$     & Coefficient de traînée                  & Pas d'unité  \\ \hline
+        $cz$     & Coefficient de portance                 & Pas d'unité  \\ \hline
+        $cy$     & Coefficient de force latérale           & Pas d'unité  \\ \hline
+        $cl$     & Coefficient aérodynamique en roulis     & Pas d'unité  \\ \hline
+        $cm$     & Coefficient aérodynamique en tangage    & Pas d'unité  \\ \hline
+        $cn$     & Coefficient aérodynamique en lacet      & Pas d'unité  \\ \hline
+        $lb$     & Moment en roulis                        & $N.m$        \\ \hline
+        $mb$     & Moment en tangage                       & $N.m$        \\ \hline
+        $nb$     & Moment en lacet                         & $N.m$        \\ \hline
+        $thr$    & Poussée                                 & $N$          \\ \hline
+        $mach$   & Nombre de Mach                          & Pas d'unité  \\ \hline
+        $alpha$  & Angle d'incidence                       & $rad$        \\ \hline
+        $beta$   & Angle de dérapage                       & $rad$        \\ \hline
+        $jx$     & Facteur de charge selon $\vec{x_b}$     & Pas d'unité  \\ \hline
+        $jy$     & Facteur de charge selon $\vec{y_b}$     & Pas d'unité  \\ \hline
+        $jz$     & Facteur de charge selon $\vec{z_b}$     & Pas d'unité  \\ \hline
+        $axb$    & Accélération selon $x_b$                & $m.s^{-2}$   \\ \hline
+        $ayb$    & Accélération selon $y_b$                & $m.s^{-2}$   \\ \hline
+        $azb$    & Accélération selon $z_b$                & $m.s^{-2}$   \\ \hline
+        $aphi$   & Dérivée du taux de roulis               & $rad.s^{-2}$ \\ \hline
+        $atheta$ & Dérivée du taux de tangage              & $rad.s^{-2}$ \\ \hline
+        $apsi$   & Dérivée du taux de lacet                & $rad.s^{-2}$ \\ \hline
+        $ixx$    & Moment d'inertie en roulis              & $kg.m^2$     \\ \hline
+        $iyy$    & Moment d'inertie en tangage             & $kg.m^2$     \\ \hline
+        $izz$    & Moment d'inertie en lacet               & $kg.m^2$     \\ \hline
+        $ixz$    & Produit d'inertie longitudinal-vertical & $kg.m^2$     \\ \hline
+    \end{tabular}
+    \caption{Variables utilisées par le moteur de simulation}
+    \label{tab:details_variables_sim_var_intermediaires}
+\end{table}

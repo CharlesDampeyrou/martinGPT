@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}martinGPT — accueil{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>martin<span class="accent">GPT</span></h1>
+  <p class="subtitle">
+    Des petits projets web autour de l'IA. Pour commencer : un chatbot
+    qui répond aux questions sur une thèse de doctorat,
+    en citant les sections utilisées.
+  </p>
+  <p><a class="button" href="/chatbot">Essayer le chatbot</a></p>
+</section>
+
+<section class="projects">
+  <h2>Mini-projets</h2>
+  <div class="cards">
+    <article class="card">
+      <h3>Chatbot thèse</h3>
+      <p>
+        Interrogez le document complet (une centaine de pages) :
+        réponses en français, en langage clair.
+      </p>
+      <p class="card-status">En ligne</p>
+      <a href="/chatbot">Ouvrir →</a>
+    </article>
+    <!-- Les prochains mini-projets s'ajoutent ici : une carte par projet,
+         une route dans app/main.py, un template par page. -->
+  </div>
+</section>
+{% endblock %}

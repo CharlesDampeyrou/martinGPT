@@ -1,0 +1,269 @@
+\mychapterpage{Détection d'anomalies par reconstruction}{src/chapitre 3/abstract.tex}
+
+%\chapter{Détection d'anomalies par reconstruction}
+\label{chap:modele_reconstruction}
+
+%abstract
+
+% Ce chapitre introduit VAE-LSTM-KL, un modèle de détection d'anomalies dans les séries temporelles multivariées basé sur la reconstruction des données. Le modèle utilise un auto-encodeur variationnel (VAE) dont l'encodeur et le décodeur sont des réseaux LSTM, exploitant ainsi la structure temporelle des données. L'originalité de l'approche réside dans la définition d'un score d'anomalie calculé uniquement sur les variables les plus pertinentes, identifiées via une analyse des distributions d'erreurs de reconstruction à l'aide de la divergence de Kullback-Leibler. Cette méthode permet d'intégrer des annotations partielles, offrant une solution adaptée aux jeux de données massifs mais peu annotés, typiques des applications industrielles. Les performances du modèle sont évaluées sur les données présentées dans le chapitre \ref{chap:generation_donnees}. Les résultats montrent une amélioration significative par rapport aux modèles de référence pour les deux types d'anomalies, bien que la détection du givrage reste un défi en raison de son impact limité sur la distribution des données.
+
+
+\section{Introduction}
+
+Ce chapitre présente un modèle de détection d'anomalies dans les séries temporelles multivariées. Ce modèle repose sur le principe de détection d'anomalies par reconstruction : les données sont reconstruites par un modèle et comparées aux données réelles. Les données mal reconstruites sont alors identifiées comme étant des anomalies. Le modèle de reconstruction des données utilisé est un auto-encodeur variationnel (\textit{variational autoencoder}, VAE) dont l'encodeur et le décodeur sont des LSTM. Les auto-encodeurs variationnels sont des architectures de \textit{deep learning} cherchant à apprendre une représentation compressée probabiliste des données, et permettant de les reconstruire. La présence d'anomalies dans les données rend la représentation apprise moins adéquate, ce qui augmente l'erreur de reconstruction. L'utilisation de l'erreur de reconstruction d'un VAE est une méthode de détection d'anomalies courante (voir partie \ref{chap_biblio:deep_learning:methodes_reconstruction}, \cite{su2019robust, li2019mad}). L'utilisation de LSTM (présenté en partie \ref{chap_biblio:deep_learning:methodes_pred}) pour l'encodage et le décodage des données permet de tirer parti de la structure temporelle des données. L'originalité de l'approche tient à la définition du score, qui ne tient pas compte de l'erreur de reconstruction sur l'ensemble des variables, mais seulement sur les variables les plus pertinentes. Ce choix de variables est réalisé par une analyse des distributions d'erreurs de reconstruction à l'aide de la divergence de Kullback-Leibler. La méthode est conçue de sorte à pouvoir tirer parti d'une annotation partielle des données. Le modèle obtenu est nommé VAE-LSTM-KL. La présence d'annotations sur une partie des données uniquement est un problème récurrent en détection d'anomalies \cite{ruff2019deep, gornitz2013toward},  l'annotation de données pouvant être coûteuse en conditions réelles.
+
+Une première partie présente l'architecture du modèle ainsi que la méthode utilisée pour choisir les variables grâce auxquelles les anomalies sont détectées. La seconde partie de ce chapitre présente les résultats obtenus à l'aide des données présentées dans le chapitre \ref{chap:generation_donnees} et les compare à d'autres modèles de détection d'anomalies.
+
+\section{\texorpdfstring{Modèle de détection d'anomalies par\\reconstruction}{Modèle de détection d'anomalies par reconstruction}}
+
+\subsection{Architecture du modèle}
+
+Le modèle est composé de trois éléments : un encodeur, un échantillonneur et un décodeur. Le passage d'une fenêtre de donnée $W_{t_i}$ à travers le modèle peut être décrit par les équations \ref{eq:VAE_encoder}, \ref{eq:VAE_sampler} et \ref{eq:VAE_decoder}, en notant $E_{\Theta}$ l'encodeur, $S$ l'échantillonneur et $D_{\Theta}$ le décodeur. Les paramètres du modèle sont notés $\Theta$. Les variables intermédiaires $\mu_{t_i}$ et $\sigma_{t_i}$ décrivent la distribution de probabilité a posteriori de l'espace latent et $z_{t_i}$ représente un échantillon issu de cette distribution. L'architecture globale du modèle est présentée dans la figure \ref{fig:vae_lstm_architecture}.
+
+\begin{align}
+    \mu_t, \sigma_t & = E_{\Theta}(W_{t_i}) \label{eq:VAE_encoder}        \\
+    z_{t_i}         & = S(\mu_{t_i}, \sigma_{t_i}) \label{eq:VAE_sampler} \\
+    \hat{W_{t_i}}   & = D_{\Theta}(z_{t_i}) \label{eq:VAE_decoder}
+\end{align}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{src/chapitre 3/illustrations/schema_reconstruction_model.pdf}
+    \caption{Architecture du VAE-LSTM utilisé pour la détection d'anomalies par reconstruction}
+    \label{fig:vae_lstm_architecture}
+\end{figure}
+
+Les données d'une fenêtre temporelle centrée sur l'instant $t_i$ et de longueur $2k+1$, notée $W_{t_i} =[x_{t_i - k}, ..., x_{t_i +k}]$ sont données en entrée d'un LSTM bidirectionnel. L'utilisation de LSTM bidirectionnels est préférée à celle de LSTM standards, car ils permettent de prendre en compte des dépendances temporelles dans les deux sens (passé et futur) \cite{schuster1997bidirectional}, ce qui peut aider à détecter des anomalies dans les séries temporelles \cite{imrana2021bidirectional}. Les états cachés de la première et de la dernière cellule LSTM de l'encodeur sont concaténés et passés dans une couche linéaire afin de déterminer la distribution à postériori de l'espace latent $(\mu_{t_i}, \sigma_{t_i})$. Seuls le premier et de dernier état caché du LSTM sont utilisés pour la génération de l'espace latent, car ce sont les états cachés les plus informatifs dans un LSTM. La concaténation est nécessaire pour passer de données en deux dimensions (2, nombre d'états cachés) à un encodage en une dimension (longueur de l'espace latent). L'échantillonneur permet d'obtenir un encodage $z_{t_i}$ issue de la distribution $\mathcal N (\mu_{t_i}, \sigma_{t_i}^2)$. L'encodage est ensuite donné en entrée du LSTM de décodage pour reconstruire la fenêtre temporelle donnée en entrée. Le choix d'une distribution gaussienne permet de simplifier le calcul de la fonction de perte et est un choix standard lors d'utilisation de VAE \cite{wei2020variations}.
+
+L'échantillonnage doit être particulier afin de permettre une rétropropagation du gradient tout au long du modèle. La méthode utilisée est celle du "\textit{reparameterization trick}", ou technique de reparamétrisation, proposée par Kingma et al. \cite{kingma2013auto}, et illustrée dans la figure \ref{fig:reparameterization_trick}. L'échantillonnage d'une variable rend la rétropropagation du gradient impossible à travers cette variable. L'astuce consiste à échantillonner une variable intermédiaire $\epsilon$, puis de calculer l'encodage à l'aide de cette variable intermédiaire : $z_{t_i} = \mu_{t_i} + \epsilon \circ \sigma_{t_i}$. Cet encodage permet le calcul des dérivées partielles $\partial z_{t_i} / \partial \mu_{t_i}$ et $\partial z_{t_i} / \partial \sigma_{t_i}$, ce qui permet une rétropropagation du gradient tout au long du modèle.
+
+\begin{figure}
+    \hspace{2cm}
+    \includesvg[width=.9\textwidth]{src/chapitre 3/illustrations/reparameterization_trick_VAE.svg}
+    \caption{\textit{Reparameterization trick}, permettant de rétropropager le gradient dans des modèles de \textit{deep learning} stochastiques}
+    \label{fig:reparameterization_trick}
+\end{figure}
+
+\subsection{Entraînement du modèle}
+
+L'entraînement est réalisé en minimisant la fonction de perte définie par l'équation \ref{eq:reconstruction_model_loss}. Cette fonction de perte est composée de deux termes : $\mathcal{L}_{\Theta, L^2}$ et $\mathcal{L}_{\Theta, KL}$. Le premier terme peut être vu comme un terme de reconstruction, mesurant la capacité du modèle à reconstruire une entrée $x$. Le second terme est un terme de régularisation. Il s'agit de la divergence de Kullback-Leibler \cite{kullback1951information}, encourageant la distribution a posteriori de $z$ à être proche d'une loi normale centrée réduite. Le coefficient $\beta$ permet de contrôler l'équilibre entre les deux termes. La variable $d$ représente ici la dimension de l'espace latent, et $\sigma_{t_i,j}$ et $\mu_{t_i,j}$ représentent respectivement les $j^\mathsf{e}$ composantes de $\sigma_{t_i}$ et de $\mu_{t_i}$.
+
+\begin{equation}
+    \begin{aligned}
+        \mathcal{L}_{\Theta}(x) & = \mathcal{L}_{\Theta, L^2} + \beta \cdot \mathcal{L}_{\Theta, KL}                                                                                                                       \\
+                                & = \left\lVert\hat{W_{t_i}} - W_{t_i}\right\rVert_2^2 + \beta \cdot \frac 1 2 \left( 1 + \sum_{j=0}^{d-1} \left(2 \log(\sigma_{t_i,j}) - \sigma_{t_i,j}^2 - \mu_{t_i, j}^2\right) \right)
+    \end{aligned}
+    \label{eq:reconstruction_model_loss}
+\end{equation}
+
+Les variables reconstruites par le modèle sont uniquement des variables généralement mesurées par l'avionique : les données anémométriques, inertielles, de navigation, ainsi que les commandes.
+
+\subsection{Inférence du modèle et erreur de reconstruction}
+
+Lors de l'inférence, les données d'entrée sont reconstruites afin d'observer l'écart entre les données originelles et leur reconstruction. Dans cette phase, l'échantillonneur n'est plus utilisé et le décodeur reconstruit l'entrée directement à partir de la moyenne de l'espace latent $\mu_t$. La reconstruction de la fenêtre de données suit alors l'équation \ref{eq:VAE_decoder_inference}. Le calcul de $\mu_{t_i}$ suit toujours l'équation \ref{eq:VAE_encoder}.
+
+\begin{equation}
+    \hat{W}_{t_i} = D_{\Theta}(\mu_{t_i}) \label{eq:VAE_decoder_inference}
+\end{equation}
+
+Le score d'anomalie est construit en deux temps. Dans un premier temps, l'erreur de reconstruction est sommée sur les variables retenues (équation \ref{eq:def_raw_score_modele_reconstruction}, voir partie \ref{subsection:choix_variables_retenues} pour le choix des variables). Les variables étant normalisées avant le passage dans le modèle, cette sommation s'effectue pour des variables ayant le même ordre de grandeur.
+
+\begin{equation}
+    \epsilon_{\mathsf{tot}, t} = \sum_{j \in \mathcal{F}} \epsilon_{t_i, j}
+    \label{eq:def_raw_score_modele_reconstruction}
+\end{equation}
+
+avec $\mathcal{F}$ l'ensemble des variables considérées, et $\epsilon_{t_i, j} = |x_{t_i} - \hat{x_{t_i}}|$ l'erreur de reconstruction de capteur $i$. La série temporelle $\epsilon_{\mathsf{tot},\,t}$ ainsi obtenue est ensuite filtrée à l'aide d'une moyenne mobile exponentielle (équation \ref{eq:def_ewm}) pour obtenir le score d'anomalies.
+
+\begin{equation}
+    \mathcal{S}_{\mathsf{anom}, t} = \begin{cases}
+        \alpha \epsilon_{\mathsf{tot}, t} + (1-\alpha) \mathcal{S}_{\mathsf{anom}, t-1} & \mathsf{si\;}t\ge 1 \\
+        \epsilon_{\mathsf{tot}, 0}                                                      & \mathsf{si\;}t=0
+    \end{cases}
+    \label{eq:def_ewm}
+\end{equation}
+
+Les valeurs du paramètre $\alpha$ sont testés entre 0 et 1 avec un pas de 0.01. La valeur $\alpha=0.54$ est retenue, il s'agit de celle permettant de maximiser le score $F_1$.
+
+Les anomalies rendent les données plus difficiles à reconstruire par le modèle et augmentent le score d'anomalie. Les données sont désignées comme étant anormales lorsque le score d'anomalie dépasse un seuil fixé. Le choix du seuil dépend du compromis fait entre la précision et le rappel souhaité par la détection. Les anomalies plus courtes qu'une seconde sont filtrées, ainsi que les périodes de moins d'une seconde considérées comme normales entre deux anomalies plus courtes.
+
+\subsection{Choix de variables de reconstruction considérées}
+\label{subsection:choix_variables_retenues}
+
+Les différentes anomalies que peuvent subir un système n'ont pas la même influence sur l'ensemble des variables du système. Dans le cas où des données annotées sont disponibles pour identifier certaines anomalies, il est possible de sélectionner les variables les plus sensibles à ces anomalies pour former l'erreur de reconstruction. Pour ce faire, les distributions des erreurs de reconstruction sur chacune des variables sont observées. Ces distributions varient selon la présence d'anomalies : en présence d'anomalies, les erreurs de reconstruction sont généralement plus élevées qu'en l'absence d'anomalies. Ces distributions de probabilité pour la variable $j$ sont respectivement notées $p_{{\epsilon}_j, \mathsf{normal}}$ et $p_{{\epsilon}_j, \mathsf{anomalie}}$. Ce phénomène est observable sur la figure \ref{fig:exemple_distribution_erreur_reconstruction}. Les variables sélectionnées pour définir le score d'anomalies sont celles présentant la plus grande différence entre ces deux distributions. Plusieurs métriques ont été considérées pour mesurer la différence entre ces distributions :
+\begin{itemize}
+    \item la différence entre les moyennes des distributions, définie par l'équation \ref{eq:score_variable_erreur_reconstruction_moy},
+    \item la divergence de Kullback-Leibler \cite{kullback1951information} entre les deux distributions, qui permet une mesure de dissimilarité entre des distributions. Ce score est défini par l'équation \ref{eq:score_variable_erreur_reconstruction_KL}, avec $D_{KL}$ représentant la fonction de divergence de Kullback-Leibler, définie par l'équation \ref{eq:def:divergence_KL},
+    \item la divergence Jensen Shannon \cite{lin1991divergence} entre les deux distributions. Cette fonction, basée sur la divergence de Kullback-Leibler, mesure également une dissimilarité entre des distributions. Elle présente l'avantage par rapport à la divergence KL d'être symétrique. Ce score est défini dans l'équation \ref{eq:score_variable_erreur_reconstruction_JS}, avec $D_{JS}$ représentant la fonction de divergence de Jensen-Shannon, définie par l'équation \ref{eq:def:divergence_JS}.
+\end{itemize}
+
+\begin{align}
+    \mathsf{SCORE}_{j, \mathsf{diff\,moy}} & = \frac{1}{\Delta t_{\mathsf{anomalies}}} \sum_{t_i \in \mathsf{présence\,d'anomalie}} \epsilon_{t_i, j}   \notag                                              \\
+                                           & \quad - \frac{1}{\Delta t_{\mathsf{normal}}} \sum_{t_i \in \mathsf{absence\,d'anomalie}} \epsilon_{t_i, j} \label{eq:score_variable_erreur_reconstruction_moy} \\
+    \mathsf{SCORE}_{j, KL}                 & =D_{KL}(p_{{\epsilon}_j, \mathsf{normal}}, p_{{\epsilon}_j, \mathsf{anomalie}}) \label{eq:score_variable_erreur_reconstruction_KL}                             \\
+    \mathsf{SCORE}_{j, JS}                 & =D_{JS}(p_{{\epsilon}_j, \mathsf{normal}}, p_{{\epsilon}_j, \mathsf{anomalie}}) \label{eq:score_variable_erreur_reconstruction_JS}
+\end{align}
+
+Les divergences de Kullback-Leibler et de Jensen-Shannon permettent de mesurer une dissimilarité entre des distributions de probabilités $P$ et $Q$ ayant des densités de probabilité respectives $p$ et $q$ sur un ensemble $X$. Elles sont définies par les équations suivantes :
+
+\begin{align}
+    D_{KL}(P, Q) & = \int_X p(x) log \frac{p(x)}{q(x)} dx \label{eq:def:divergence_KL}           \\
+    D_{JS}(P, Q) & = \frac 1 2 D_{KL}(P,Q) + \frac 1 2 D_{KL}(Q, P) \label{eq:def:divergence_JS}
+\end{align}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 3/illustrations/reconstruction_error_example_single_variable.pdf}
+    \caption{Distribution de probabilité de l'erreur de reconstruction du facteur de charge latéral ($J_y$), selon la présence d'anomalies. Les deux distributions sont différentes, mais pas assez séparées pour l'utiliser à elle seule pour la détection d'anomalies.}
+    \label{fig:exemple_distribution_erreur_reconstruction}
+\end{figure}
+
+Les meilleurs résultats sont obtenus avec la divergence de Kullback-Leibler et la sélection des sept variables présentant les distributions variant le plus avec la présence d'anomalies. Les variables retenues sont :
+\begin{itemize}
+    \item l'angle de dérapage,
+    \item le taux de tangage,
+    \item le taux de lacet,
+    \item le facteur de charge latéral
+    \item le facteur de charge vertical,
+    \item la commande de gouverne de direction,
+    \item la commande de manette des gaz.
+\end{itemize}
+
+\subsection{Implémentation}
+
+Le modèle est implémenté à l'aide de Pytorch \cite{paszke2017automatic} et Pytorch-Lightning \cite{Falcon_PyTorch_Lightning_2019}. Pytorch est une bibliothèque de \textit{deep learning} en source ouverte permettant la création et l'entraînement de modèles, avec une prise en charge native de l'accélération GPU. Pytorch-Lightning est une surcouche structurant les modèles Pytorch en séparant son architecture de l'entraînement et de l'inférence, ce qui facilite la reproductibilité, la scalabilité et l'expérimentation.
+
+La recherche des hyperparamètres (nombre de couches, taille de l'état caché des cellules LSTM, dimension de l'espace latent) a été réalisée par \textit{grid search}. L'architecture retenue comporte trois couches de LSTM pour l'encodeur et le décodeur. L'état caché des cellules LSTM est de dimension 128. L'espace latent est de dimension 64. La taille de batch utilisée est 256. Le \textit{learning rate} initial est de $10^{-3}$.
+
+L'entraînement nécessite environ 3 heures avec un ordinateur équipé d'une carte graphique Nvidia GeForce GTX 1650 Ti.
+
+\section{Performances du modèle pour la détection d'anomalies}
+
+\subsection{Métriques utilisées}
+
+Les métriques utilisées pour évaluer les performances de la détection d'anomalies sont la précision, le rappel, le score F1 et l'aire sous la courbe précision-rappel ("P-R AuC"). La précision est définie
+
+\begin{equation}
+    Precision = \frac{TP}{TP + FP}
+    \label{eq:def_precision}
+\end{equation}
+
+avec $TP$ le nombre de vrais positifs et $FP$ le nombre de faux positifs. Elle permet de quantifier la confiance que l'on peut accorder dans une prédiction positive. Le rappel est défini par l'équation suivante :
+
+\begin{equation}
+    Rappel = \frac{TP}{TP + FN}
+    \label{eq:def_rappel}
+\end{equation}
+
+avec $FN$ le nombre de faux négatifs. Il permet de quantifier l'exhaustivité de la détection d'anomalies. Le score $F_1$ permet de représenter la précision et le rappel en une seule métrique. Son expression est donnée par l'équation suivante :
+
+\begin{equation}
+    F_1 = \frac{Precision \cdot Rappel}{Precision + Rappel}
+    \label{eq:def_score_f1}
+\end{equation}
+
+Le score $F_1$ combine la précision et le rappel de manière symétrique. Dans le cas où les faux positifs ou faux négatifs ont des coûts différents pour le besoin considéré, il est possible de pondérer la précision ou le rappel avec le score $F_\beta$ \cite{vanRijsbergen1979}. Dans le cas de la détection d'anomalies, les faux positifs peuvent représenter un coût opérationnel (investigation d'une fausse alerte) ainsi qu'une perte de confiance dans le modèle. Les faux négatifs représentent quant à eux l'absence d'alerte lors d'une anomalie, ce qui peut être critique selon le type d'anomalie. Une approche classique en détection d'anomalies est de quantifier les coûts de ces deux types d'erreurs afin de créer un score représentatif du coût subit. Ce score est ensuite utilisé pour choisir le meilleur modèle \cite{elkan2001foundations}. La détection d'anomalies réalisée ici n'étant pas mise en œuvre dans un cas réel, il n'y a pas de coût défini pour les faux positifs et les faux négatifs, le score retenu ici est donc le score $F_1$.
+
+Les valeurs de précision, rappel et score $F_1$ dépendent du seuil choisi pour la détection d'anomalies. Les précisions et rappels retenus sont ceux qui permettent d'obtenir le meilleur score $F_1$. En faisant varier le seuil de détection des anomalies, il est possible de tracer la précision en fonction du rappel. L'aire sous cette courbe, notée P-R AuC dans les résultats, est une métrique qui présente l'avantage de ne pas dépendre du choix d'un seuil. Ce score, entre 0 et 1, permet d'évaluer la capacité du modèle à être simultanément sensible et spécifique.
+
+\subsection{Performances globales du modèle}
+
+Un exemple d'évolution du score d'anomalies lors d'une partie d'un vol est présenté en figure \ref{fig:exemple_score_anomalie_modele_reconstruction}. Comme attendu, la reconstruction est moins performante lors d'anomalies et le score d'anomalie est alors plus élevé. On peut cependant observer sur la figure que l'augmentation du score d'anomalies est plus importante pour les turbulences que lors du givrage. Il en résulte une meilleure détection des turbulences que du givrage.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 3/illustrations/exemple_score_et_detection_anomalies_modele_reconstruction.pdf}
+    \caption{Exemple de score d'anomalie obtenu sur une partie d'un vol}
+    \label{fig:exemple_score_anomalie_modele_reconstruction}
+\end{figure}
+
+Les performances du modèle sont comparées à celles obtenues avec les algorithmes Isolation Forest ("IF") \cite{liu2008isolation}, One-Class SVM \cite{ma2003time}, local outlier factor \cite{breunig2000lof} et USAD \cite{audibert2020usad}. Ces modèles sont présentés dans le chapitre \ref{chap:series_temporelles_et_anomalies}. Ils présentent généralement de bonnes performances en détection d'anomalie et un entraînement court, permettant une optimisation de leurs hyperparamètres.
+
+Pour assurer d'une comparaison équitable des modèles de référence avec le modèle VAE-LSTM-KL, leurs hyperparamètres ont été optimisés par exploration d'intervalle. Les hyperparamètres explorés pour l'optimisation des modèles comparatifs sont : le nombre d'estimateurs pour l'algorithme Isolation Forest (meilleures performances pour 200 arbres), le paramètre $\nu$ pour l'algorithme One-Class SVM (meilleur paramètre $\nu=0.5$) et la taille de fenêtre et la dimension de l'espace latent pour USAD (respectivement 3 et 5). De plus, le score d'anomalies des modèles comparatifs a été lissé à l'aide d'un filtrage gaussien afin d'améliorer les performances de détection d'anomalies. Les résultats sont présentés dans le tableau \ref{tab:perf_modele_reconstruction}.
+
+\begin{table}
+    \centering
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|c|}
+        \hline
+        Modèle                               & Score $F_1$     & Précision & Rappel & P-R AuC         \\ \hline \hline
+        VAE-LSTM-KL                          & \textbf{0.6124} & 0.7732    & 0.5070 & \textbf{0.6548} \\ \hline
+        Isolation Forest                     & 0.4269          & 0.5135    & 0.3654 & 0.3531          \\ \hline
+        One-class SVM                        & 0.2063          & 0.1150    & 0.9995 & 0.1267          \\ \hline
+        USAD                                 & 0.3369          & 0.3528    & 0.3229 & 0.2807          \\ \hline
+        VAE-LSTM sans sélection des capteurs & 0.4761          & 0.5132    & 0.4440 & 0.4676          \\ \hline
+    \end{tabularx}
+    \caption{Performances du VAE-LSTM-KL et comparaison avec des modèles de référence}
+    \label{tab:perf_modele_reconstruction}
+\end{table}
+
+Le modèle VAE-LSTM-KL obtient de bien meilleures performances que les modèles comparatifs. En particulier, le One-Class SVM obtient de très faibles performances, réalisant même de moins bonnes performances qu'un classifieur aléatoire. Son haut rappel n'est dû qu'au fait que son meilleur score $F_1$ est obtenu en mettant un seuil de détection d'anomalies très bas et en détectant la quasi-totalité des données comme étant des anomalies.
+
+Les performances du modèle sont également évaluées en utilisant l'ensemble des variables pour le calcul du score d'anomalie, afin d'évaluer la pertinence de l'étape de sélection des variables. En utilisant l'erreur de reconstruction de l'ensemble des variables, les performances du modèle baissent significativement (-28\% de l'aire sous la courbe précision-rappel). Cela confirme l'importance du choix des variables pour le calcul du score d'anomalie.
+
+\subsection{Performances selon le type d'anomalie}
+
+Une grande différence existe dans la détection des deux types d'anomalies présentes dans les données utilisées. Les périodes de givrage ont un impact sur le score d'anomalie bien plus faible que les turbulences (exemple figure \ref{fig:exemple_score_anomalie_modele_reconstruction}). Le givrage s'en trouve sensiblement moins bien détecté que les turbulences. Les tableaux \ref{tab:perf_modele_reconstruction_turb} et \ref{tab:perf_modele_reconstruction_givrage} présentent les performances de détection sur des simulations de vols avec respectivement uniquement des turbulences et uniquement du givrage.
+
+\begin{table}
+    \centering
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|c|}
+        \hline
+        Modèle           & Score $F_1$     & Précision & Rappel & P-R AuC         \\ \hline \hline
+        VAE-LSTM-KL      & \textbf{0.9584} & 0.9773    & 0.9403 & \textbf{0.9843} \\ \hline
+        Isolation Forest & 0.6338          & 0.5298    & 0.7884 & 0.4737          \\ \hline
+        One-class SVM    & 0.1769          & 0.1082    & 0.4853 & 0.0919          \\ \hline
+        USAD             & 0.3903          & 0.3164    & 0.5095 & 0.3079          \\ \hline
+    \end{tabularx}
+    \caption{Performances du modèle par reconstruction en \textbf{détection de turbulences}}
+    \label{tab:perf_modele_reconstruction_turb}
+\end{table}
+
+\begin{table}
+    \centering
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|}
+        \hline
+        Modèle           & Score $F_1$     & Précision & Rappel & P-R AuC         \\ \hline \hline
+        VAE-LSTM-KL      & \textbf{0.2595} & 0.2260    & 0.3047 & \textbf{0.1924} \\ \hline
+        Isolation Forest & 0.1612          & 0.1004    & 0.4081 & 0.0896          \\ \hline
+        One-class SVM    & 0.1267          & 0.0768    & 0.3621 & 0.0690          \\ \hline
+        USAD             & 0.1360          & 0.0790    & 0.4885 & 0.0839          \\ \hline
+    \end{tabularx}
+    \caption{Performances du modèle par reconstruction en \textbf{détection de givrage}}
+    \label{tab:perf_modele_reconstruction_givrage}
+\end{table}
+
+Le modèle VAE-LSTM-KL obtient de meilleurs résultats dans la détection d'anomalies que les modèles comparatifs quel que soit le type d'anomalie rencontrée. Concernant la détection de turbulences, le modèle VAE-LSTM-KL obtient de très bons résultats, avec une aire sous la courbe Précision-Rappel de 0.9858. Les modèles comparatifs ont des performances bien moindres que le modèle VAE-LSTM-KL. Le givrage est quant à lui plus difficilement détecté par les modèles. Bien que présentant les meilleures performances, le modèle VAE-LSTM-KL ne permet d'obtenir une aire sous la courbe Précision-Rappel de seulement 0.1906. Il n'est pas possible d'obtenir simultanément une précision et un rappel correct. Les performances des modèles comparatifs sont encore moins bonnes, proches de celles qui seraient obtenues par un modèle aléatoire. En effet, l'aire sous la courbe Précision-Rappel d'un modèle aléatoire est égal à la proportion d'anomalies dans le jeu de données, soit 0.066 dans le cas du givrage. La difficulté des modèles à détecter le givrage est également observable sur le score d'anomalie. La figure \ref{fig:score_anomalie_turb_givrage_modele_comparatif} montre l'évolution du score d'anomalie d'\textit{Isolation Forest} sur une partie de vol comportant du givrage et une partie comportant des turbulences. Le score d'anomalies du modèle augmente bien pour le passage dans une turbulence, mais n'est pas impacté de manière significative par le givrage. Il n'existe donc pas de seuil de score d'anomalie pour lequel le givrage est détecté avec un nombre de faux positifs raisonnable. Bien qu'illustré avec les résultats obtenus par le modèle \textit{Isolation Forest}, le même phénomène est observé avec les modèles \textit{One-Class SVM} et \textit{USAD}.
+
+\begin{figure}
+    \centering
+    \includesvg[width=.8\textwidth]{src/chapitre 3/illustrations/illustration_score_anomalies_modele_comparatifs.svg}
+    \caption{Évolution du score d'anomalies obtenu avec Isolation Forest sur des anomalies de type givrage et turbulence}
+    \label{fig:score_anomalie_turb_givrage_modele_comparatif}
+\end{figure}
+
+\section{Utilité de l'approche proposée dans le cas de données faiblement annotées}
+
+Dans le cadre de données réelles, l'annotation des anomalies représente un coût et nécessite souvent l'intervention d'experts métier. Il peut être difficile de mobiliser les ressources nécessaires à l'annotation d'une grande base de données. Le modèle VAE-LSTM-KL présente l'avantage de ne nécessiter d'annotations que dans la phase de choix des capteurs utilisé pour le calcul du score d'anomalie. L'entraînement du VAE-LSTM ne nécessite pas d'annotation des anomalies et peut donc être réalisé avec des données moins coûteuses. Afin d'évaluer les performances dans le cas où seule une partie des données serait annotée, deux cas supplémentaires sont évalués :
+\begin{itemize}
+    \item un entraînement du VAE-LSTM sur l'ensemble des vols d'entraînement, mais une sélection des variables pertinentes sur seulement 3 vols. Cela permet d'être au plus près de la réalité, avec des données brutes plutôt disponibles, mais peu de données annotées,
+    \item un entraînement du VAE-LSTM et une sélection des variables pertinentes sur 3 vols uniquement, afin d'évaluer l'apport des données non annotées pour le modèle.
+\end{itemize}
+
+\begin{table}
+    \centering
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|}
+        \hline
+        Approche                                                                      & Score $F_1$     & Précision & Rappel & P-R AuC         \\ \hline
+        Entraînement et choix des variables sur l'ensemble des 17 vols d'entraînement & \textbf{0.6124} & 0.7732    & 0.5070 & \textbf{0.6554} \\ \hline
+        Entraînement sur l'ensemble des vols, choix des variables sur 3 vols          & 0.5480          & 0.7694    & 0.4256 & 0.5478          \\ \hline
+        Entraînement et choix des variables sur 3 vols                                & 0.4779          & 0.5868    & 0.4031 & 0.4915          \\ \hline
+    \end{tabularx}
+    \caption{Performances du modèle par reconstruction dans le cas d'une annotation partielle des données}
+    \label{tab:perf_modele_reconstruction_annotation_partielle}
+\end{table}
+
+Lors de la sélection des variables les plus pertinentes sur 3 vols uniquement, les variables sélectionnées ne sont pas exactement les mêmes. La commande de gouverne de direction n'est plus retenue et est remplacée par l'angle de lacet. Ce changement dans les variables utilisées pour le calcul du score d'anomalie affecte négativement les performances du modèle : l'aire sous la courbe Précision-Rappel diminue de 0.6551 à 0.5454. Ce score est cependant meilleur que lorsque le VAE-LSTM est entraîné seulement sur ces 3 vols (AuC P-R de 0.4857). L'utilisation de données non annotées supplémentaires pour l'entraînement du VAE-LSTM permet donc d'améliorer les performances du modèle. Cet usage avec seule une partie des données annotées est un véritable atout du modèle. En effet, l'obtention de données annotées en grand nombre est plus difficile que l'obtention de données de vol en grand nombre. Pour une application sur des données réelles, il est possible d'imaginer un entraînement sur un grand jeu de données de vol non annotées, et une annotation des anomalies réalisée par des experts sur un faible nombre de vols afin de sélectionner les variables pertinentes.
+
+\section{Conclusion}
+
+Ce chapitre propose un modèle de détection d'anomalies dans les séries temporelles multivariées. Son principe est de reconstruire les données d'entrée à l'aide d'un VAE-LSTM. L'erreur de reconstruction du modèle sur les différentes variables est analysée. Une métrique utilisant la divergence de Kullback-Leibler est utilisée afin de déterminer les variables les plus pertinentes à la détection d'anomalies. Un score d'anomalie est créé à partir de ces variables, et les anomalies sont identifiées lorsque ce score dépasse un seuil. Les performances de ce modèle sont évaluées sur les données présentées dans le chapitre \ref{chap:generation_donnees}. Les performances obtenues sont meilleures que celles obtenues à l'aide de modèles de référence, et ce, sur les deux types d'anomalies disponibles (turbulence et givrage). Cependant, la détection du givrage, bien que meilleure qu'avec les modèles de référence, n'est pas simultanément assez précise et exhaustive pour une application sur un avion réel. Les résultats suggèrent que le givrage ne modifie pas assez la distribution des données pour être aisément détecté par des modèles de détection d'anomalies généralistes. Une solution pour obtenir de meilleurs résultats avec ce modèle serait de réaliser un choix des capteurs reconstruit par type d'anomalie recherché. Des méthodes spécifiques à la détection de givrage sont investiguées dans le chapitre \ref{chap:ekf-hinf}. Malgré l'architecture à base de \textit{deep learning}, le modèle est léger et ne nécessite pas de ressources importantes, que ce soit pour l'entraînement ou l'inférence. La formulation du score d'anomalie permet de mettre à contribution les annotations d'anomalies si celles-ci sont disponibles. Les résultats obtenus montrent que l'utilisation d'annotations, même partielles, permet d'améliorer la détection obtenue. Cela permet de s'adapter au cas courant d'une quantité de données brutes disponibles importante, mais peu de données annotées par des experts métier.

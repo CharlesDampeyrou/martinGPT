@@ -1,0 +1,343 @@
+\documentclass[french,12pt,a4paper]{book}
+\usepackage{csquotes}
+\usepackage{fontspec}
+\setmainfont{Libertinus Sans}
+\usepackage[french]{babel}
+\usepackage{gensymb} 
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{fancyhdr}
+\usepackage{amssymb}
+\usepackage{microtype}
+\usepackage[dvipsnames]{xcolor} % où color selon l'installation
+\definecolor{Prune}{RGB}{99,0,60} % l14-33 : couleurs de la charte graphique upsaclay
+\definecolor{B1}{RGB}{49,62,72} 
+\definecolor{C1}{RGB}{124,135,143}
+\definecolor{D1}{RGB}{213,218,223}
+\definecolor{A2}{RGB}{198,11,70}
+\definecolor{B2}{RGB}{237,20,91}
+\definecolor{C2}{RGB}{238,52,35}
+\definecolor{D2}{RGB}{243,115,32}
+\definecolor{A3}{RGB}{124,42,144}
+\definecolor{B3}{RGB}{125,106,175}
+\definecolor{C3}{RGB}{198,103,29}
+\definecolor{D3}{RGB}{254,188,24}
+\definecolor{A4}{RGB}{0,78,125}
+\definecolor{B4}{RGB}{14,135,201}
+\definecolor{C4}{RGB}{0,148,181}
+\definecolor{D4}{RGB}{70,195,210}
+\definecolor{A5}{RGB}{0,128,122}
+\definecolor{B5}{RGB}{64,183,105}
+\definecolor{C5}{RGB}{140,198,62}
+\definecolor{D5}{RGB}{213,223,61}
+\usepackage{mdframed}
+\usepackage{multirow} %% Pour mettre un texte sur plusieurs rangées
+\usepackage{multicol} %% Pour mettre un texte sur plusieurs colonnes
+\usepackage{scrextend} %Forcer la 4ème  de couverture en page pair
+\usepackage{tikz}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\newcolumntype{C}{>{\centering\arraybackslash}X}   % colonne tabularx centrée
+\usepackage[absolute]{textpos} 
+\usepackage{colortbl}
+\usepackage{array}
+\usepackage{geometry}
+\usepackage{pdfpages}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{stmaryrd}
+\usepackage{svg}
+\usepackage{bm}
+\usepackage{lineno}
+\SetSymbolFont{stmry}{bold}{U}{stmry}{m}{n}
+\usepackage[backend=biber, style=numeric, sorting=none, block=space]{biblatex}
+\setcounter{biburllcpenalty}{7000} % Permet les coupures après les caractères minuscules
+\setcounter{biburlucpenalty}{8000} % Permet les coupures après les caractères majuscules
+\setcounter{biburlnumpenalty}{9000} % Permet les coupures après les chiffres
+\usepackage{float}
+\addbibresource{src/biblio.bib}
+\hypersetup{ % paramétrage couleur des liens hypertextes, toujours garder colorlinks=true
+	colorlinks=true,
+	linkcolor=black,
+	urlcolor=purple}
+
+
+\pagestyle{plain} % pour ne garder que les n°de page en milieu-bas et supprimer les indications de chapitre en marge haute
+
+\newenvironment{italic}{\begin{quote}\itshape}{\end{quote}}
+
+\usepackage{lipsum} % à retirer!!!
+\usepackage{makecell}
+\usepackage{minitoc} % pour les sommaires par chapitre
+\usepackage{etoolbox} % pour ajouter des commandes avant chaque chapitre
+\usepackage{fancyhdr}
+\usepackage{cancel}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[EL]{Chapitre~\thechapter}
+\fancyhead[OR]{\nouppercase\rightmark}
+\fancyfoot[C]{\thepage}
+
+\pagestyle{plain}
+
+% Configuration de minitoc
+\dominitoc % Initialise la table des matières principale
+\nomtcrule % Supprime la règle horizontale dans les minitocs
+
+
+
+\newcommand{\mychapterpage}[2]{
+    %\newgeometry{top=3cm, bottom=3cm, left=3cm, right=3cm}
+    \chapter{#1}
+    \minitoc
+    \begin{italic}
+        \input{#2}
+    \end{italic}
+    \clearpage
+    %\restoregeometry
+}
+
+
+
+\begin{document}
+
+\begin{titlepage}
+
+    %\thispagestyle{empty}
+
+    \newgeometry{left=6cm,bottom=2cm, top=1cm, right=1cm}
+
+    \tikz[remember picture, overlay] \node[opacity=1,inner sep=0pt] at (-13mm,-135mm){\includegraphics{template/Frame-ups.pdf}};
+
+    %*****************************************************
+    %******** NUMÉRO D'ORDRE DE LA THÈSE À COMPLÉTER *****
+    %******** POUR LE SECOND DÉPOT                   *****
+    %*****************************************************
+
+    \color{white}
+
+    \begin{picture}(0,0)
+        \put(-152,-743){\rotatebox{90}{\Large \textsc{THESE DE DOCTORAT}}} \\
+        \put(-120,-743){\rotatebox{90}{NNT : 2026UPAST002}}
+    \end{picture}
+
+    %*****************************************************
+    %**  LOGO  ÉTABLISSEMENT PARTENAIRE SI COTUTELLE
+    %**  CHANGER L'IMAGE PAR DÉFAUT **
+    %*****************************************************
+    %\vspace{-14mm} % à ajuster en fonction de la hauteur du logo
+    %    \flushright \includegraphics[scale=1]{template/logo2.png}
+
+    %*****************************************************
+    %******************** TITRE **************************
+    %*****************************************************
+
+    \flushright
+    \vspace{10mm} % à régler éventuellement
+    \color{Prune}
+    %\fontfamily{cmss}\fontseries{m}\fontsize{22}{26}\selectfont
+    \Huge Détection d'anomalies dans des séries temporelles multivariées de données de vol \\
+
+    \normalsize
+    \color{black}
+    \Large{\textit{Anomaly detection in multivariate time series of flight data}} \\
+    %*****************************************************
+
+    %\fontfamily{fvs}\fontseries{m}\fontsize{8}{12}\selectfont
+
+    \vspace{1.5cm}
+
+    \normalsize
+    \textbf{Thèse de doctorat de l'université Paris-Saclay} \\
+
+    \vspace{6mm}
+
+    \small École doctorale n$^{\circ}$579, Sciences Mécaniques et Énergétiques, Matériaux et Géosciences (SMEMAG)\\
+    \small Spécialité de doctorat : Génie mécanique\\
+    \small Graduate School : Sciences de l'ingénierie et des systèmes \\
+    \small Référent : École Normale Supérieure Paris-Saclay \\
+    \vspace{6mm}
+
+    \footnotesize Thèse préparée dans l'unité de recherche Laboratoire EULER (ISAE-Supméca), au sein de l'équipe VAST-FM et à Aquila Data Enabler, sous la direction de Jean-Luc DION, professeur et le co-encadrement de Martin GHIENNE, Maître de conférence et de Valentin TSCHANNEN, docteur \\
+    \vspace{15mm}
+
+    \textbf{Thèse soutenue à Paris-Saclay, le 6 janvier 2026, par}\\
+    \bigskip
+    \Large {\color{Prune} \textbf{Charles DAMPEYROU}} % Changer le Prénom et le NOM
+
+    %************************************
+    \vspace{\fill} % ALIGNER LE TABLEAU EN BAS DE PAGE
+    %************************************
+
+    \bigskip
+
+    \flushleft
+    \normalsize {\color{Prune} \textbf{Composition du jury}}
+    %    \small {\color{Prune} Membres du jury avec voix délibérative}
+
+    \vspace{2mm}
+    \scriptsize
+    \begin{tabular}{|p{7cm}l}
+        \arrayrulecolor{Prune}
+        \textbf{Quentin LECLERE}    & Président                 \\
+        Professeur, INSA Lyon       &                           \\
+        \textbf{Francisco CHINESTA} & Rapporteur  \\
+        Professeur, ENSAM Paris     &                           \\
+        \textbf{Marc BUDINGER}      & Rapporteur \& Examinateur \\
+        Professeur, INSA Toulouse   &                           \\
+        \textbf{Anne TANGUY}        & Examinatrice              \\
+        Professeur, INSA Lyon       &                           \\
+    \end{tabular}
+
+    % \small {\color{Prune} Invités}
+
+    % \vspace{2mm}
+    % \scriptsize
+    % \begin{tabular}{|p{7cm}l}
+    %     \arrayrulecolor{Prune}
+    %     \textbf{Stéphane Nachar} & \\
+    %     Dassault Aviation        & \\
+    %     \textbf{Antonin Braun}   & \\
+    %     CEO, Aquila Data Enabler & \\
+    % \end{tabular}
+
+\end{titlepage}
+
+\Ifthispageodd{\newpage\thispagestyle{empty}\null\newpage}{}
+\thispagestyle{empty}
+\newgeometry{top=1.5cm, bottom=3cm, left=2.2cm, right=2.2cm}
+%\fontfamily{rm}\selectfont
+
+% \lhead{}
+% \rhead{}
+% \rfoot{}
+% \cfoot{}
+% \lfoot{}
+
+\noindent
+%*****************************************************
+%***** LOGO DE L'ED À CHANGER IMPÉRATIVEMENT *********
+%*****************************************************
+\includegraphics[height=2.45cm]{template/logo_usp_SMEMAG.png}
+\vspace{.5cm}
+%*****************************************************
+%\fontfamily{cmss}\fontseries{m}\selectfont
+
+\small
+
+
+\begin{mdframed}[linecolor=Prune,linewidth=1]
+
+    \textbf{Titre :} Détection d'anomalies dans des séries temporelles multivariées de données de vol
+
+    \vspace{.2cm}
+    \noindent \textbf{Mots clés :} Détection d'anomalies, séries temporelles, apprentissage profond, mécanique du vol, hybridation, filtre de Kalman étendu
+
+    \vspace{-.5cm}
+    \begin{multicols}{2}
+        \input{src/resume.tex}
+    \end{multicols}
+
+\end{mdframed}
+
+\newpage
+\vspace*{2.5cm}
+\begin{mdframed}[linecolor=Prune,linewidth=1]
+
+    \textbf{Title :} Anomaly detection in multivariate time series of flight data
+
+    \vspace{.2cm}
+    \noindent \textbf{Keywords :} Anomaly detection, time series, deep learning, flight dynamics, hybridization, extended Kalman filter
+
+    \vspace{-.5cm}
+    \begin{multicols}{2}
+        \input{src/abstract.tex}
+    \end{multicols}
+\end{mdframed}
+
+
+%%% format de début de chapitre du template original
+% \titleformat{\chapter}[hang]{\bfseries\Large\color{Prune}}{\thechapter\ -}{.1ex}
+% {\vspace{0.1ex}
+% }
+% [\vspace{1ex}]
+% \titlespacing{\chapter}{0pc}{0ex}{0.5pc}
+
+% \titleformat{\section}[hang]{\bfseries\normalsize}{\thesection\ .}{0.5pt}
+% {\vspace{0.1ex}
+% }
+% [\vspace{0.1ex}]
+% \titlespacing{\section}{1.5pc}{4ex plus .1ex minus .2ex}{.8pc}
+% \titleformat{\subsection}[hang]{\bfseries\small}{\thesubsection\ .}{1pt}
+% {\vspace{0.1ex}
+% }
+% [\vspace{0.1ex}]
+% \titlespacing{\subsection}{3pc}{2ex plus .1ex minus .2ex}{.1pc}
+%%% fin formatage de début de chapitre
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% Nouveau format de début de chapitre%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\titlespacing*{\chapter}{0cm}{-1.cm plus 0.5cm minus 1cm}{-40pt}%pbk
+
+%\titlespacing*{\chapter}{0pt}{-50pt}{40pt}
+%\titleformat{\chapter}[display]{\Huge\center\scshape}{\normalfont\bf\fontfamily{pag}\fontseries{b}\fontsize{100pt}{0pt}\color{black!100}\selectfont\thechapter}{20pt}{}[\titlerule\vspace{2ex}\filright\vspace{2ex}]
+\titleformat{\chapter}[display]{\Huge\center\scshape}{\normalfont\bf\fontfamily{pag}\fontseries{b}\fontsize{100pt}{0pt}\color{black!100}\selectfont\thechapter}{20pt}{}[
+    \ifx\thechapter\empty
+        \vspace*{2ex}% Espace vertical ajouté uniquement si pas de numéro de chapitre
+    \else
+        \titlerule\vspace{2ex}\filright\vspace{2ex}
+    \fi
+]
+
+
+
+%%% Section font
+\titlespacing*{\section}{0pt}{30pt}{20pt}%pbk
+\titleformat*{\section}{\Large\bfseries\rmfamily}
+\titlespacing*{\subsection}{0pt}{15pt}{10pt}%pbk
+\titleformat*{\subsection}{\large\bfseries\rmfamily}
+\titlespacing*{\subsubsection}{0pt}{15pt}{10pt}%pbk
+\titleformat*{\subsubsection}{\bfseries}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% end chapter design %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\newgeometry{top=4cm, bottom=4cm, left=3cm, right=3cm}
+
+\input{src/remerciements.tex}
+
+\newgeometry{top=4cm, bottom=4cm, left=2cm, right=2cm}
+
+\tableofcontents
+
+\newgeometry{top=4cm, bottom=4cm, left=4cm, right=4cm}
+
+%\linenumbers
+
+\pagestyle{plain}
+
+\input{src/introduction/intro.tex}
+\clearpage
+
+\pagestyle{fancy}
+
+\input{src/chapitre 1/series_temporelles_et_anomalies.tex}
+
+\input{src/chapitre 2/donnees_simulees.tex}
+
+\input{src/chapitre 3/detection_par_reconstruction.tex}
+
+\input{src/chapitre 4/modele_hybride.tex}
+
+\input{src/chapitre 5/detection_ekf.tex}
+\clearpage
+
+\pagestyle{plain}
+
+\input{src/conclusion/conclu.tex}
+
+
+\addcontentsline{toc}{chapter}{Bibliographie}
+
+\printbibliography
+
+\input{src/annexes/annexes.tex}
+
+\end{document}

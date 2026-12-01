@@ -1,0 +1,50 @@
+# martinGPT — API seule, à déployer sur le serveur cloud.
+#
+# Le site perso (code dans un autre dépôt) consomme cette API en JSON ;
+# aucune page HTML n'est servie ici. Voir la section « API publique » du
+# README pour le contrat des endpoints.
+#
+# Le corpus (data/) est embarqué dans l'image : construire data/ localement
+# AVANT le build avec `python scripts/build_corpus.py`.
+#
+# Déploiement sur le serveur cloud :
+#   cp .env.example .env   # renseigner MISTRAL_API_KEY + API_DOMAIN
+#   docker compose -f docker-compose.api.yml up -d --build
+#
+# API_DOMAIN (ex. api.martin-gpt.fr) doit pointer en DNS vers l'IP du serveur :
+# Caddy obtient alors automatiquement le certificat HTTPS.
+
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Entrée API JSON seule (app/api.py) — c'est aussi le défaut de l'image.
+      APP_MODULE: api
+    volumes:
+      # /app/data = emplacement par défaut du corpus dans l'image.
+      - ./data:/app/data
+    # Sans accès direct : tout passe par Caddy.
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: "${API_DOMAIN:?Définissez API_DOMAIN dans .env, ex. api.martin-gpt.fr}"
+      UPSTREAM: api:8000
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  caddy_data:
+  caddy_config:

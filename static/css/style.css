@@ -1,0 +1,232 @@
+/* martinGPT — feuille de style unique, sans framework. */
+
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --text: #1f242b;
+  --muted: #5c6672;
+  --accent: #b20d4a;
+  --border: #e2e5ea;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.container {
+  width: min(880px, 92vw);
+  margin: 0 auto;
+}
+
+/* --- En-tête / pied de page --- */
+
+.site-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 0;
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.2rem;
+  text-decoration: none;
+  color: var(--text);
+}
+
+.nav-links a {
+  margin-left: 1.2rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.nav-links a:hover { color: var(--accent); }
+
+.site-footer {
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+  padding: 1rem 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.site-footer a { color: var(--muted); }
+
+/* --- Accueil --- */
+
+.hero {
+  padding: 4rem 0 2rem;
+}
+
+.hero h1 {
+  font-size: 2.6rem;
+  margin: 0 0 0.5rem;
+}
+
+.accent { color: var(--accent); }
+
+.subtitle {
+  color: var(--muted);
+  max-width: 46rem;
+  line-height: 1.6;
+}
+
+.button {
+  display: inline-block;
+  background: var(--accent);
+  color: #fff;
+  padding: 0.65rem 1.4rem;
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.1rem 1.3rem;
+}
+
+.card h3 { margin: 0 0 0.5rem; }
+
+.card p { color: var(--muted); line-height: 1.5; }
+
+.card-status {
+  color: #1a7f4b;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.card a { color: var(--accent); font-weight: 600; }
+
+/* --- Chatbot --- */
+
+.chat-page h1 { margin-bottom: 0.3rem; }
+
+.notice {
+  background: #fff7e8;
+  border: 1px solid #f0d9a8;
+  border-radius: 8px;
+  padding: 0.8rem 1rem;
+  margin: 1rem 0;
+}
+
+.notice-error {
+  background: #fdebec;
+  border-color: #f2b8bb;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  margin: 1.5rem 0;
+}
+
+.message {
+  max-width: 85%;
+  padding: 0.7rem 1rem;
+  border-radius: 12px;
+  line-height: 1.55;
+}
+
+.message p { margin: 0.35rem 0; }
+
+.message.user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #fff;
+}
+
+.message.assistant {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.message .source {
+  display: inline-block;
+  background: #eef1f5;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  padding: 0.15rem 0.5rem;
+  margin: 0.35rem 0.25rem 0 0;
+}
+
+.sources-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.chat-form {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-end;
+  margin-bottom: 2rem;
+}
+
+.chat-form textarea {
+  flex: 1;
+  resize: vertical;
+  font: inherit;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.chat-form textarea:focus {
+  outline: 2px solid var(--accent);
+  border-color: transparent;
+}
+
+.chat-form button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.6rem 1.3rem;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+.chat-form button:hover { filter: brightness(1.1); }
+
+.chat-form-new {
+  justify-content: flex-end;
+  margin-top: -1.4rem;
+}
+
+.chat-form .btn-new {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  font-weight: 500;
+  padding: 0.35rem 0.9rem;
+}
+
+.chat-form .btn-new:hover { background: var(--accent); color: #fff; filter: none; }

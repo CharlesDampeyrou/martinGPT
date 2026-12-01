@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}martinGPT{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav container">
+      <a class="brand" href="/">martin<span class="accent">GPT</span></a>
+      <div class="nav-links">
+        <a href="/chatbot">Chatbot thèse</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>martinGPT — chatbot RAG sur thèse de doctorat · <a href="/chatbot">Poser une question</a></p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,40 @@
+\chapter{Annexes}
+
+\section{Détail des variables enregistrées dans le simulateur}
+
+\input{src/annexes/details_variables_simulateur.tex}
+
+\section{\texorpdfstring{Détail des variables liées aux moments\\d'inertie dans la dynamique de l'avion}{Détail des variables liées aux moments d'inertie dans la dynamique de l'avion}}
+
+\input{src/annexes/details_variables_inertie.tex}
+
+\clearpage
+\newgeometry{top=1cm,bottom=2.5cm,left=1cm,right=1cm}% Marges réduites pour l'article RTE
+
+\section{\texorpdfstring{Estimation de consommation électrique\\thermosensible}{Estimation de consommation électrique thermosensible}}
+\label{annexes:article_RTE}
+\begin{minipage}{\textwidth}
+    \includepdf[
+        pages=1,
+        scale=0.85,
+        trim=1cm 1cm 1cm 1cm,
+        clip,
+        offset=0cm -1cm,
+        pagecommand={},
+    ]{src/annexes/article_desagregation.pdf}
+\end{minipage}
+
+\includepdf[
+    pages=2-,
+    scale=0.85,
+    trim=1cm 1cm 1cm 1cm,
+    clip,
+    offset=0cm 0cm,
+    pagecommand={},
+]{src/annexes/article_desagregation.pdf}
+\newgeometry{top=4cm, bottom=4cm, left=4cm, right=4cm} % Restaure les marges normales pour la suite
+
+
+%\section{Modèle MSCRED pour la détection d'anomalies}
+
+%\input{src/annexes/details_mscred.tex}

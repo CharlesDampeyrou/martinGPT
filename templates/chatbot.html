@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}martinGPT — chatbot thèse{% endblock %}
+{% block content %}
+<section class="chat-page">
+  <h1>Chatbot thèse</h1>
+  <p class="subtitle">
+    Posez vos questions sur la thèse (détection d'anomalies sur séries
+    temporelles en aéronautique).
+  </p>
+
+  {% if indexed_chunks == 0 %}
+  <div class="notice">
+    L'index de la thèse est vide : lancez <code>python scripts/build_corpus.py</code>
+    avant de poser des questions.
+  </div>
+  {% endif %}
+
+  {% if error %}
+  <div class="notice notice-error">{{ error }}</div>
+  {% endif %}
+
+  <div id="chat-messages" class="messages">
+    {% if not turns %}
+    <div class="message assistant">
+      <p>Bonjour ! Posez-moi une question sur la thèse.</p>
+    </div>
+    {% endif %}
+    {% for turn in turns %}
+      {% include "partials/chat_exchange.html" %}
+    {% endfor %}
+  </div>
+
+  <form class="chat-form" method="post" action="/chat">
+    <textarea name="question" rows="2" required
+              placeholder="Ex. : Comment le simulateur de vol génère-t-il les données de givrage ?"></textarea>
+    <button type="submit">Envoyer</button>
+  </form>
+  <form class="chat-form chat-form-new" method="post" action="/new-conversation">
+    <button type="submit" class="btn-new" title="Oublier la conversation en cours et repartir à zéro">
+      Nouvelle conversation
+    </button>
+  </form>
+</section>
+{% endblock %}

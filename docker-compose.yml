@@ -1,0 +1,46 @@
+# martinGPT — site complet (développement local / VPS perso).
+# Le corpus (data/) est embarqué dans l'image : construire data/ localement
+# AVANT le build avec `python scripts/build_corpus.py`.
+#
+# Sur le VPS : `docker compose up -d --build`
+#
+# Pour ne déployer QUE l'API JSON (serveur cloud, intégrée au site perso),
+# utilisez le fichier dédié à la place :
+#   docker compose -f docker-compose.api.yml up -d --build
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # L'entrée par défaut de l'image est l'API (APP_MODULE=api) : le site
+      # se lance en surchargeant explicitement APP_MODULE=main.
+      APP_MODULE: main
+    volumes:
+      # /app/data = emplacement par défaut du corpus dans l'image (these.md,
+      # index Chroma, cache SQLite) : monté pour garder les données live.
+      - ./data:/app/data
+    # Sans accès direct : tout passe par Caddy.
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: "${DOMAIN:?Définissez DOMAIN dans .env, ex. martin-gpt.fr}"
+      UPSTREAM: app:8000
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  caddy_data:
+  caddy_config:

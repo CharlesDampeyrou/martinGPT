@@ -1,0 +1,15 @@
+<div class="message user">
+  <p>{{ turn.question }}</p>
+</div>
+<div class="message assistant">
+  <div class="answer">
+    {% for paragraph in turn.answer.split("\n\n") %}
+      <p>{{ paragraph }}</p>
+    {% endfor %}
+  </div>
+  {% if turn.level %}
+  <div class="sources">
+    <span class="sources-label">Niveau {{ turn.level }}</span>
+  </div>
+  {% endif %}
+</div>

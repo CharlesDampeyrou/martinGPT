@@ -1,0 +1,12 @@
+# Ne jamais embarquer de secrets dans l'image.
+# (data/ est au contraire embarqué : le corpus est intégré à l'image,
+#  voir COPY data/ dans le Dockerfile.)
+.env
+.env.*
+!.env.example
+.venv/
+scratch/
+.git/
+__pycache__/
+*.pyc
+.pytest_cache/

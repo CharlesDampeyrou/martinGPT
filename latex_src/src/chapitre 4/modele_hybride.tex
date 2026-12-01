@@ -1,0 +1,534 @@
+\mychapterpage{Détection d'anomalies à l'aide d'un modèle hybride}{src/chapitre 4/abstract.tex}
+
+%\chapter{Détection d'anomalies à l'aide d'un modèle hybride}
+\label{chap:hybrid_model}
+
+%abstract
+
+% Ce chapitre est consacré au modèle HFDAD (\textit{Hybrid Flight Dynamics Anomaly Detection}), un modèle hybride combinant deep learning et équations de la dynamique du vol pour la détection et la caractérisation d'anomalies à partir de données de vol. L'approche repose sur une estimation non supervisée de la poussée et des coefficients aérodynamiques. Le résidu des équations de la dynamique du vol est observé pour identifier les anomalies. La connaissance du système est intégrée de deux manières dans le modèle. D'une part, les équations de la dynamique du vol sont intégrées à la fonction de perte du modèle et sont utilisées pour détecter les anomalies. D'autre part, les dépendances des coefficients aérodynamiques et de la poussée sont restreintes aux variables pertinentes par l'architecture du modèle.
+
+% Le modèle surpasse les performances des méthodes de référence, notamment pour le givrage, que ces dernières ont du mal à détecter. Contrairement aux méthodes de détection d'anomalies génériques, qui fournissent uniquement un score d'anomalie, HFDAD fourni six résidus qui permettent d'identifier l'impact des anomalies sur la dynamique de l'avion. L'entraînement non supervisé, l'utilisation de données habituellement mesurées par les instruments de bord et la faible complexité computationnelle permettent d'envisager une utilisation en conditions réelles. Cette approche est généralisable à d'autres systèmes physiques, pour la détection d'anomalies ainsi que pour l'estimation de variables non mesurées.
+
+
+
+\section{Introduction}
+
+Ce chapitre présente une méthode de détection d'anomalies dans des données de vol à l'aide d'un modèle combinant du \textit{deep learning} et les équations de la dynamique du vol. Ce modèle est nommé HFDAD, pour \textit{Hybrid Flight Dynamics Anomaly Detection}. Comme vu au chapitre précédent, les anomalies en vol peuvent être détectées par des modèles de détection d'anomalies classiques. Ces modèles reposent généralement sur la création d'un score d'anomalie, qu'il s'agisse de l'erreur de reconstruction comme pour le VAE-LSTM, de la profondeur des arbres dans Isolation Forest, ou de la densité relative des données pour LOF. La création d'un score continu permet d'adapter le compromis  entre sensibilité et spécificité au problème traité. Le score d'anomalie ne permet cependant pas d'avoir d'information sur le type d'anomalie ou l'origine du problème. Une idée possible pour obtenir plus d'information sur les anomalies détectées est d'intégrer la physique du système considéré dans le modèle. Le modèle HFDAD réalise cela de deux manières. D'une part, les variables permettant d'estimer chacun des coefficients aérodynamiques ainsi que la poussée sont imposées au modèle par son architecture. D'autre part, la fonction de perte utilisée par le modèle est définie en utilisant les équations de la dynamique du vol. En plus d'un score d'anomalies, le modèle fournit six grandeurs d'intérêt, une par degré de liberté, permettant d'identifier l'impact des anomalies sur le comportement de l'avion. Une première partie permet de développer les équations de la dynamique du vol et leur intégration dans l'architecture du modèle. Les performances de détection et d'identification d'anomalies sont ensuite analysées. La capacité du modèle à estimer les coefficients aérodynamique et la poussée est évaluée. Enfin, un parallèle est tiré avec un modèle à l'architecture similaire, développé dans le cadre de l'identification de consommation électrique thermosensible. Ce modèle est présenté rapidement, et un article de revue le présentant plus en détails est fourni en annexe.
+
+
+
+
+% \section{Intégration des modèles physiques dans les architectures neuronales}
+% \label{sec:hybrid_model:pinn}
+
+% \textcolor{red}{À MODIFIER POUR NE PAS RÉPÉTER CE QUI EST DIT DANS LA BIBLIO}
+
+% Un problème des réseaux de neurones est que leur entraînement n'est basé que sur les données. Dans le cadre de systèmes physiques, il est possible d'avoir des connaissances qui se traduisent par des équations plutôt que par un jeu de données. Plusieurs architectures permettent de combiner les réseaux de neurones avec des équations physiques. L'intégration de connaissances physiques dans les modèles d'apprentissage est communément appelée \textit{scientific machine learning} \cite{cuomo2022scientific}. Cela peut être réalisé dans plusieurs buts. L'utilisation la plus courante est la résolution d'équations aux dérivées partielles ou d'équations différentielles sans passer par une discrétisation et ainsi avoir une solution continue en tout point de l'espace-temps \cite{raissi2019physics}. D'autres objectifs peuvent être l'amélioration de performances en extrapolation par respect de contraintes physiques \cite{kapoor2023physics, goichon2025temporal}, le respect d'une physique par le modèle \cite{raissi2018deep}, un entraînement sur peu de données \cite{zhu2019physics} ou l'identification de paramètres inconnus d'un système \cite{taneja2022feature}.
+
+% L'intégration d'équations de la physique est le plus généralement réalisé au niveau de la fonction de perte du modèle. Le modèle est pénalisé lorsqu'il ne respecte pas la physique du système. Ce type de modèle est appelé physics-informed neural networks (PINN). La fonction de perte totale appliquée au modèle (équation \ref{eq:loss_pinn}) est une somme pondérée d'une fonction de perte mesurant l'écart entre la prédiction du modèle et la valeur vraie (${\cal L}_{\mathsf{data}}$) et d'une fonction de perte exprimant le respect d'une équation par le modèle (${\cal L}_{\mathsf{physics}}$). L'implémentation des réseaux de neurones permet en particulier d'utiliser la dérivation automatique pour déterminer des dérivées partielles \textemdash{} notamment celles intervenant dans les équations aux dérivées partielles qui modélisent le système \textemdash{} et de les intégrer dans la fonction de perte \cite{raissi2019physics, raissi2018deep}.
+
+% \begin{equation}
+%     {\cal L}_{\mathsf{PINN}} = \lambda_{\mathsf{data}} {\cal L}_{\mathsf{data}} + \lambda_{\mathsf{physics}} {\cal L}_{\mathsf{physics}}
+%     \label{eq:loss_pinn_old}
+% \end{equation}
+
+% Une autre façon d'incorporer des équations de la physique est la structuration de l'architecture du modèle en fonction de la physique étudiée \cite{dampeyrou2024unsupervised, ren2020physics},  par exemple en imposant des symétries, la conservation d'une quantité physique ou des relations entre des variables. D'autres méthodes existent, comme l'intégration de réseaux de neurones dans des solveurs, ou en remplaçant une partie inconnue d'un modèle par un réseau de neurones.
+
+% Le modèle proposé dans ce chapitre utilise des connaissances physiques du système de deux manières : l'architecture du modèle défini les variables influençant les coefficients aérodynamiques et la poussée de l'avion, et la fonction de perte utilisée est basée sur les équations de la dynamique du vol.
+
+\section{Modèle HFDAD}
+
+\subsection{Obtention des équations du vol}
+
+Les équations de la dynamique du vol présentées dans cette partie sont issues du livre \textit{Flight Dynamics} de Robert F. Stengel \cite{stengel2005flight}.
+
+\subsubsection{Équations en translation}
+
+Les équations de la dynamique du vol pour un avion rigide peuvent être obtenues à l'aide du principe fondamental de la dynamique. En vol, l'avion ne subit que trois types de forces : des forces aérodynamiques, la poussée du moyen de propulsion (hélice, réacteur ou autre) et le poids de l'appareil.
+
+La dynamique en translation du centre de gravité de l'avion peut être exprimée par l'équation \ref{eq:dynamique_de_base_avion_translation}, avec $\vec r$ le vecteur position du centre de gravité de l'avion par rapport au sol.
+
+\begin{equation}
+    m \frac{d^2 \vec{r}}{dt^2} \biggr|_I = \vec{f}_{\mathsf{aéro}} + \vec{f}_{\mathsf{poussée}} + m \vec{g}
+    \label{eq:dynamique_de_base_avion_translation}
+\end{equation}
+
+Sur les avions commerciaux, le facteur de charge $\vec{J}$ est souvent mesuré et exprimé dans le repère de l'avion. Il s'agit de l'accélération totale "ressentie" par l'avion. La relation entre accélération, facteur de charge et accélération gravitationnelle est exprimée par l'équation \ref{eq:relation_facteur_de_charge_acceleration}.
+
+\begin{equation}
+    \vec{J} = \frac 1 g \left( \frac{d^2 \vec{r}}{dt^2}\biggr|_I - \vec{g} \right)
+    \label{eq:relation_facteur_de_charge_acceleration}
+\end{equation}
+
+Un point important de cette équation est que le facteur de charge est l'accélération subit dans un repère inertiel. Bien qu'étant généralement exprimé dans le repère avion, il ne s'agit pas d'une dérivation dans le repère avion.
+
+Le facteur de charge au centre de gravité peut donc être mis en relation avec les forces subies par l'avion dans l'équation \ref{eq:relation_facteur_de_charge_forces}.
+
+\begin{equation}
+    \vec{J} = \frac 1 {m g} \vec{f}_{\mathsf{aéro}} + \frac 1 {m g} \vec{f}_{\mathsf{poussée}}
+    \label{eq:relation_facteur_de_charge_forces}
+\end{equation}
+
+En exprimant la force aérodynamique en portance, trainée et force latérale et en faisant l'hypothèse que la poussée de l'avion est uniquement suivant l'axe longitudinal de l'avion, on peut projeter l'équation \ref{eq:relation_facteur_de_charge_forces} sur les axes du repère avion et obtenir les équations \ref{eq:dynamique_du_vol_translation_x}, \ref{eq:dynamique_du_vol_translation_y} et \ref{eq:dynamique_du_vol_translation_z}.
+
+\begin{align}
+    J_x & = \frac{\mathcal{T}}{m g} - \frac{1}{2 m g} \rho V^2 S (C_D \cos \alpha + C_L \sin \alpha) \label{eq:dynamique_du_vol_translation_x} \\
+    J_y & = - \frac{1}{2 m g} \rho V^2 S_y C_Q \label{eq:dynamique_du_vol_translation_y}                                                       \\
+    J_z & = \frac{1}{2 m g} \rho V^2 S (- C_D \sin \alpha - C_L \cos \alpha)
+    \label{eq:dynamique_du_vol_translation_z}
+\end{align}
+
+La densité de l'air est estimée à bord des avions commerciaux à l'aide de mesures de pression statique et de température du système de données anémométriques et de la loi des gaz parfaits \ref{eq:gaz_parfaits}. Cette approximation est raisonnable pour des pressions et températures qui sont observées en vol.
+
+\begin{equation}
+    P V = n R T
+    \label{eq:gaz_parfaits}
+\end{equation}
+
+Avec $P$ la pression, $V$ le volume considéré, $n$ la quantité de matière considérée, $R$ la constante des gaz parfaits et $T$ la température du gaz.
+
+L'approximation de la densité de l'air est alors donnée par l'équation \ref{eq:densite_gaz_parfait}.
+
+\begin{equation}
+    \frac m V = \frac{M_{air}}{R} \frac P T
+    \label{eq:densite_gaz_parfait}
+\end{equation}
+
+Avec $m / V$ la masse volumique et $M_{air}$ la masse molaire de l'air.
+
+Les équations de la dynamique peuvent alors être réécrites en fonction de la température et de la pression (équations \ref{eq:dynamique_du_vol_translation_p_t_x}, \ref{eq:dynamique_du_vol_translation_p_t_y} et \ref{eq:dynamique_du_vol_translation_p_t_z}).
+
+\begin{align}
+    J_x & = \frac 1 {m g} \mathcal T - \frac{\bar q S}{m g} (C_D \cos \alpha + C_L \sin \alpha) \label{eq:dynamique_du_vol_translation_p_t_x} \\
+    J_y & = - \frac{\bar q S_y C_Q}{m g} \label{eq:dynamique_du_vol_translation_p_t_y}                                                        \\
+    J_z & = \frac{\bar q S}{m g} (- C_D \sin \alpha - C_L \cos \alpha)
+    \label{eq:dynamique_du_vol_translation_p_t_z}
+\end{align}
+
+En notant $\bar{q}$ la pression dynamique, définie par l'équation \ref{eq:def_qbar}.
+
+\begin{equation}
+    \bar{q} = \frac{M_{air} P V^2}{2 R T}
+    \label{eq:def_qbar}
+\end{equation}
+
+\subsubsection{Équations en rotation}
+
+La dynamique en rotation de l'avion peut être exprimée par l'équation \ref{eq:dynamique_de_base_avion_rotaion} en négligeant la contribution des variations de la matrice d'inertie dans les variations d'énergie cinétique en rotation.
+
+\begin{equation}
+    \frac{d^2 \vec{\Theta}}{dt^2} \biggr|_I = \mathcal{\mathbf{P}}_B^{-1} ({\vec{m_B}}_{\mathsf{aéro}} + {\vec{m_B}}_{\mathsf{poussée}}) \label{eq:dynamique_de_base_avion_rotaion}
+\end{equation}
+
+Les accélérations en rotation ne sont généralement pas mesurées, mais les taux de rotation (taux de roulis, tangage et lacet, équation \ref{eq:def_taux_rotation}) sont mesurés dans le repère avion. L'équation \ref{eq:dynamique_de_base_avion_rotaion} peut être réécrite en utilisant la dérivée de ces taux de rotation (équation \ref{eq:dynamique_rotation_repere_avion}).
+
+\begin{equation}
+    \vec{\omega}_B = \frac{d \vec{\Theta}}{dt} \biggr|_B
+    \label{eq:def_taux_rotation}
+\end{equation}
+
+\begin{equation}
+    \frac{d \vec{\omega}_B}{dt} \biggr|_I = \mathcal{\mathbf{P}}_B^{-1} ({\vec{m_B}}_{\mathsf{aéro}} + {\vec{m_B}}_{\mathsf{poussée}}) - \vec{\omega}_B \wedge (\mathcal{\mathbf{P}}_B \vec{\omega}_B)
+    \label{eq:dynamique_rotation_repere_avion}
+\end{equation}
+
+Dans le cas d'un avion symétrique, Robert F. Stengel montre que ${\mathbf{P}}_B$ et ${\mathbf{P}}_B^{-1}$ se simplifient respectivement avec les équations \ref{eq:P_B_simplifiee} et \ref{eq:P_B_-1_simplifiee}. La matrice ${\mathbf{P}}_B$ est toujours inversible, car une matrice d'inertie est une matrice définie positive.
+
+\begin{equation}
+    {\mathbf{P}}_B =
+    \begin{bmatrix}
+        I_{xx}   & 0      & -I_{xz} \\
+        0        & I_{yy} & 0       \\
+        - I_{xz} & 0      & I_{zz}
+    \end{bmatrix}
+    \label{eq:P_B_simplifiee}
+\end{equation}
+
+\begin{equation}
+    {\mathbf{P}}_B^{-1} =
+    \begin{bmatrix}
+        \frac{I_{zz}}{I_{xx} I_{zz} - I_{xz}^2} & 0                & \frac{I_{xz}}{I_{xx} I_{zz} - I_{xz}^2} \\
+        0                                       & \frac 1 {I_{yy}} & 0                                       \\
+        \frac{I_{xz}}{I_{xx} I_{zz} - I_{xz}^2} & 0                & \frac{I_{xx}}{I_{xx} I_{zz} - I_{xz}^2}
+    \end{bmatrix}
+    \label{eq:P_B_-1_simplifiee}
+\end{equation}
+
+La stricte positivité du dénominateur $I_{xx} I_{zz} - I_{xz}^2$ découle du fait qu'une matrice d'inertie est définie positive et que la distribution des masses n'est pas linéique.
+
+De même que pour les équations en translation, les moments de l'équation \ref{eq:dynamique_rotation_repere_avion} peuvent être exprimés à l'aide des coefficients aérodynamiques en rotation et la densité de l'air peut être exprimée à l'aide de la température et de la pression. La projection dans le repère avion donne alors les équations \ref{eq:dynamique_vol_rotation_x}, \ref{eq:dynamique_vol_rotation_y} et \ref{eq:dynamique_vol_rotation_z}.
+
+\begin{align}
+    \dot{p} & = \frac{I_{zz} L + I_{xz} N - \left(I_{xz} \left(I_{yy} - I_{xx} - I_{zz}\right) p + \left(I_{xz}^2 + I_{zz}^2 - I_{yy} I_{zz} \right) r \right) q }{I_{xx} I_{zz} - I_{xz}^2} \label{eq:dynamique_vol_rotation_x} \\
+    \dot{q} & = \frac{M - (I_{xx} - I_{zz}) p r - I_{xz} (p^2-r^2)}{I_{yy}} \label{eq:dynamique_vol_rotation_y}                                                                                                                  \\
+    \dot{r} & = \frac{I_{xz} L + I_{xx} N + \left( I_{xz} (I_{yy} - I_{xx} - I_{zz}) r + \left( I_{xz}^2 + I_{xx}^2 - I_{xx} I_{yy}\right) p \right) q}{I_{xx} I_{zz} - I_{xz}^2} \label{eq:dynamique_vol_rotation_z}
+\end{align}
+
+Par soucis de concision, les expressions des moments $L$, $M$ et $N$ ne sont pas détaillées dans ces équations, mais dans les équations \ref{eq:moment_avion_x}, \ref{eq:moment_avion_y} et \ref{eq:moment_avion_z}.
+
+\begin{align}
+    L & = C_l \bar q S b \label{eq:moment_avion_x}       \\ %page 64 eq2.3-20
+    M & = C_m \bar q S \bar{c} \label{eq:moment_avion_y} \\
+    N & = C_n \bar q S b\label{eq:moment_avion_z}
+\end{align}
+
+Dans la suite de ce chapitre, nous appellerons l'ensemble des équations \ref{eq:dynamique_du_vol_translation_p_t_x}, \ref{eq:dynamique_du_vol_translation_p_t_y}, \ref{eq:dynamique_du_vol_translation_p_t_z}, \ref{eq:dynamique_vol_rotation_x}, \ref{eq:dynamique_vol_rotation_y} et \ref{eq:dynamique_vol_rotation_z} les équations accélérométriques.
+
+\subsection{Architecture du modèle}
+\label{subsection:architecture_du_modele}
+
+Le principe du modèle est de combiner les équations de la dynamique avec des perceptrons multicouche (MLP, \textit{multi-layer perceptron}). Les équations de la dynamique du vol sont utilisées pour guider l'apprentissage des MLPs.
+
+Parmi les variables des équations accélérométriques, seuls les coefficients aérodynamiques en translation et rotation ($C_x$, $C_y$, $C_z$, $C_l$, $C_m$, $C_n$) et la poussée des moteurs $\mathcal T$ ne sont pas mesurés.
+
+L'architecture du modèle est composée de plusieurs MLPs, chacun étant responsable de prédire un coefficient aérodynamique spécifique ou la poussée. Il est généralement préférable que les sorties d'un MLP soient d'ordre de grandeur unitaire afin de faciliter l'optimisation \cite{lecun2002efficient}. De plus, dans notre cas, les MLPs doivent prédire des valeurs d'ordre de grandeur très différents ($10^0$ pour $C_z$, $10^5$ pour $\mathcal T$) ce qui complique encore l'optimisation. Pour palier à cela, un coefficient multiplicateur (fixé) est placé après la sortie de chacun des MLPs, afin que leurs prédictions soient d'ordre de grandeur unitaire. Les entrées de ces MLPs sont les variables mesurées en vol qui influencent le coefficient aérodynamique considéré. La fonction de perte réalisée à partir des équations accélérométriques permet au modèle d'apprendre les coefficients aérodynamiques en fonction de leurs variables d'entrée de manière non supervisée. L'architecture du modèle est décrite par le schéma de la figure \ref{fig:schema_modele_hybride}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{src/chapitre 4/illustrations/schema_modele_hybride.pdf}
+    \caption{Schéma de l'architecture du modèle HFDAD}
+    \label{fig:schema_modele_hybride}
+\end{figure}
+
+\paragraph{Variables d'entrée des MLPs}
+
+Les variables en entrée de chacun des MLPs sont les suivantes :
+
+\begin{itemize}
+    \item \textbf{MLP pour le coefficient de traînée ($C_x$)} : angle d'attaque ($\alpha$), position des volets ($fl$), position du stabilisateur en tangage ($dSr$), position des ailerons ($dAr$), position de la gouverne de profondeur ($dEr$), nombre de Mach, position du train d'atterrissage ($ge$).
+    \item \textbf{MLP pour le coefficient de force latérale ($C_y$)} : angle de dérapage ($\beta$), position de la gouverne de direction ($dRr$), nombre de Mach.
+    \item \textbf{MLP pour le coefficient de portance ($C_z$)} : angle d'attaque ($\alpha$), position des volets ($fl$), position du stabilisateur en tangage ($dSr$), position des ailerons ($dAr$), position de la gouverne de profondeur ($dEr$), nombre de Mach, position du train d'atterrissage ($ge$).
+    \item \textbf{MLP pour le coefficient de moment en roulis ($C_l$)} : taux de roulis ($p$), position des ailerons ($dAr$), angle de dérapage ($\beta$), position de la gouverne de direction ($dRr$), position des volets ($fl$), nombre de Mach
+    \item \textbf{MLP pour le coefficient de moment en tangage ($C_m$)} : taux de tangage ($q$), position de la gouverne de profondeur ($dEr$), position du stabilisateur en tangage ($dSr$), angle d'attaque ($\alpha$), position des volets ($fl$), position du train d'atterrissage ($ge$), nombre de Mach
+    \item \textbf{MLP pour le coefficient de moment en lacet ($C_n$)} : taux de roulis ($p$), taux de lacet ($r$), angle de dérapage ($\beta$), position de la gouverne de direction ($dRr$), position des volets ($fl$), position des ailerons ($dAr$), nombre de Mach
+    \item \textbf{MLP pour la poussée ($\mathcal T$)} : position de la manette des gaz ($dT$), pression statique ($P$), température ($T$)
+\end{itemize}
+
+Les coefficients aérodynamiques et la poussée estimés par les MLPs sont respectivement notés $\hat{C_x}$, $\hat{C_y}$, $\hat{C_z}$, $\hat{C_l}$, $\hat{C_m}$, $\hat{C_n}$ et $\hat{\mathcal T}$.
+
+\paragraph{Fonction de perte}
+
+La fonction de perte du modèle (\textit{loss}) est définie par l'équation \ref{eq:loss_modele} à l'aide des équations accélérométriques. Il s'agit de la \textit{Huber Loss} \cite{huber1992robust} appliquée aux résidus de ces équations. Les résidus sont notés $Res_i, i \in {x,y,z,l,m,n}$ pour les équations respectives \ref{eq:dynamique_du_vol_translation_p_t_x}, \ref{eq:dynamique_du_vol_translation_p_t_y}, \ref{eq:dynamique_du_vol_translation_p_t_z}, \ref{eq:dynamique_vol_rotation_x}, \ref{eq:dynamique_vol_rotation_y} et \ref{eq:dynamique_vol_rotation_z}. Les résidus des équations sont coefficientés car les équations en translation et en rotation ne sont pas dans la même dimension. Cela permet d'avoir une fonction de perte sans dimension et qui ne privilégie pas une équation par rapport à une autre. Le coefficient pour les équations en translation est pris égal à $C_{\mathcal{L},trans} = 1kg^{-1}.m^{-1}.s^2$ tandis que celui en rotation est pris égal à $C_{\mathcal{L},rot} = 0.1rad^{-1}.s^2$.
+
+La \textit{Huber Loss} est une fonction de perte quadratique au voisinage de zéro puis linéaire pour des erreurs plus importantes, tout en étant différentiable en tout point. Sa définition est donnée par l'équation \ref{eq:huber_loss}. C'est une fonction de perte efficace pour des tâches de régression et qui est robuste aux valeurs aberrantes.
+
+\begin{equation}
+    \mathcal{L}_{Huber, \delta}(x) =
+    \begin{cases}
+        \frac{1}{2} x^2                   & \mathsf{si\:} |x| \leq \delta, \\
+        \delta (|x| - \frac{1}{2} \delta) & \mathsf{sinon}.
+    \end{cases}
+    \label{eq:huber_loss}
+\end{equation}
+
+$x$ représente l'erreur de prédiction et $\delta$ est un paramètre qui contrôle la transition entre les parties linéaire et quadratique de la fonction de perte. Il est pris égal à $0.1$.
+
+\begin{equation}
+    \mathcal L = \sum_{i \in {x, y, z}} Huber\left(C_{\mathcal{L},trans} Res_i\right) + \sum_{i \in {l, m, n}} Huber \left(C_{\mathcal{L},rot} Res_i \right)
+    \label{eq:loss_modele}
+\end{equation}
+
+\subsection{Entraînement du modèle}
+
+La fonction de perte $\mathcal{L}$ définie pour le modèle est dérivable en tout point par rapport aux coefficients aérodynamiques et à la poussée. Il est donc possible de rétropropager le gradient à travers les équations accélérométriques et de calculer le gradient de la fonction de perte par rapport aux paramètres des MLPs $\frac{\partial \mathcal L}{\partial \Theta}$. L'ensemble des paramètres des différents MLPs est ici noté $\Theta$.
+
+L'optimisation est réalisée à l'aide de l'optimiseur Adam \cite{kingma2014adam}. Il s'agit d'une méthode de descente de gradient adaptative, qui ajuste dynamiquement les taux d'apprentissage pour chaque paramètre. Son principal atout réside dans sa capacité à converger rapidement tout en maintenant une bonne stabilité, ce qui le rend efficace pour les réseaux de neurones profonds. Son adaptation automatique du pas d'apprentissage réduit le besoin d'un réglage précis pour obtenir de bonnes performances.
+
+L'utilisation d'une base de données peu équilibrées peut limiter les performances des modèles de \textit{machine learning}. Dans le cadre de données de vol, la phase de croisière est surreprésentée et peut donc poser un risque pour l'apprentissage. Celui-ci est donc réalisé sur les données en excluant celles des phases de croisière. Cette phase a ici été définie comme étant les instants où la vitesse verticale est inférieure à $3m.s^{-1}$ et une gîte de moins de $10^\circ$.
+
+Le pas d'apprentissage (\textit{learning rate}) est modifié au cours de l'apprentissage à l'aide d'un \textit{Cosine Annealing Learning Rate scheduler} \cite{loshchilov2017sgdrstochasticgradientdescent}. Cette méthode permet de limiter le blocage de l'apprentissage dans des minima locaux et ainsi améliorer la convergence et la vitesse d'entraînement du modèle.
+
+\subsection{Implémentation}
+
+De la même manière que le VAE-LSTM, ce modèle est implémenté à l'aide de Pytorch et Pytorch-Lightning.
+
+Les MLPs utilisés pour l'estimation des paramètres ont tous la même architecture. Ils comportent 3 couches cachées de 32 neurones chacune des activations intermédiaires ReLU et pas d'activation finale. La taille de batchs utilisée est de 1024.
+
+Le \textit{learning rate} initial utilisé est de $10^{-3}$. Le modèle a été entraîné sur une carte graphique Nvidia GeForce GTX 1650 Ti en 35 minutes environ, mais la faible profondeur des MLPs permet même d'envisager un entraînement sur CPU.
+
+\section{Détection d'anomalies à l'aide du modèle HFDAD}
+\label{section:detection_anomalies}
+
+\subsection{Inférence et principe de détection des anomalies}
+
+Lorsque le modèle est entraîné, les coefficients aérodynamiques et la poussée peuvent être estimés sur de nouvelles données et les résidus des équations accélérométriques peuvent être observés. L'idée de ce modèle est que lors d'anomalies affectant la dynamique du vol, ces résidus seront plus élevés (en valeur absolue) ce qui doit permettre de détecter ces anomalies.
+
+\subsection{Statistiques de résidu et score d'anomalie}
+
+Plusieurs statistiques sont créées à partir des résidus des équations accélérométriques :
+\begin{itemize}
+    \item $\sigma_{x,W,t}$ : l'écart type sur une fenêtre glissante. Cette métrique permet de détecter une augmentation de la variabilité des résidus. Le calcul de cette métrique est précisé dans l'équation \ref{eq:def_ecart_type_glissant},
+    \item $|\mu_{x,t}|$ : la valeur absolue d'un moyennage exponentiel. Cette métrique met en évidence tout écart persistant des résidus par rapport à une moyenne nulle, qu'il soit positif ou négatif. Le calcul du moyennage exponentiel est spécifié dans l'équation \ref{eq:def_ewm}, chapitre \ref{chap:modele_reconstruction}.
+\end{itemize}
+
+Ces deux statistiques présentent le désavantage de présenter un retard par rapport aux résidus, mais ont été choisies, car elles ne nécessitent pas d'informations futures pour être calculées. La détection d'anomalies ainsi proposée est donc adaptable à une détection en temps réel. Les valeurs de $W$ et $\alpha_E$ ont été choisies par Grid Search, en sélectionnant celles permettant d'obtenir le meilleur score $F_1$. Les valeurs retenues sont $W=280$ (soit 14 secondes, les données étant échantillonnées à $20Hz$) et $\alpha_E = 0.1$.
+
+\begin{equation}
+    \sigma_{x,W,t} = \frac{1}{W} \sum_{k=0}^{W-1} x_{t-k}^2 - \left( \frac{1}{W} \sum_{k=0}^{W-1} x_{t-k} \right)^2
+    \label{eq:def_ecart_type_glissant}
+\end{equation}
+
+%\begin{equation}
+%  \begin{aligned}
+%    \mu^{(exp)}_{x,0} & = x_0                                               \\
+%    \mu^{(exp)}_{x,t} & = (1 - \alpha_E) \mu^{(exp)}_{x,t-1} + \alpha_E x_t
+%  \end{aligned}
+%  \label{eq:def_ewm}
+%\end{equation}
+
+Le score d'anomalie est une somme coefficientée de ces statistiques de résidus pour les 6 équations. La somme est coefficientée afin de ne pas favoriser un résidu d'équation par rapport à un autre dans la détection des anomalies. Le coefficient appliqué à chacune de ces statistiques est l'inverse de la moyenne de cette statistique sur l'ensemble des données. Cela permet d'éviter que le score d'anomalies soit trop influencé par le résidu portant sur une seule équation.
+
+Les anomalies sont détectées lorsque le score est au-dessus d'un seuil. Le choix de ce seuil est déterminant pour la qualité de la détection d'anomalies. Un seuil trop élevé a pour effet de détecter trop peu d'anomalies et donc d'avoir un mauvais rappel, tandis qu'un seuil trop bas ferait détecter un trop grand nombre d'anomalies et dégraderait la précision du modèle. Une méthode classique pour choisir le seuil est de choisir un quantile du score d'anomalies, par exemple le $99^{\mathsf{e}}$ centile si l'on estime que le jeu de données comporte 1\% de données anormales.
+
+Les données utilisées dans le cadre de cette thèse ne comportent pas d'anomalies ponctuelles. Les anomalies détectées sur une durée de moins d'une seconde sont donc filtrées. De même, les périodes de moins d'une seconde estimées comme normales entre deux anomalies plus longues sont requalifiées en anomalies.
+
+Un exemple de détection est illustré par la figure \ref{fig:exemple_detection_anomalies}. L'anomalie présente sur la séquence est correctement détectée. Au niveau de la fin de la séquence présentée, le score d'anomalies dépasse le seuil plusieurs fois de manière ponctuelle. Le filtrage des anomalies trop courtes permet de ne pas générer de faux positifs lors de ces dépassements.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 4/illustrations/exemple_score_et_detection_anomalies.pdf}
+    \caption{Exemple de détection d'une anomalie par le modèle HFDAD.}
+    \label{fig:exemple_detection_anomalies}
+\end{figure}
+
+\subsection{Résultats obtenus}
+
+Les métriques utilisées pour évaluer les performances du modèle sont les mêmes que celles utilisées dans le chapitre \ref{chap:modele_reconstruction}, à savoir la précision, le rappel, le score $F_1$ et l'aire sous la courbe précision-rappel.
+
+\subsubsection{Détection d'anomalies sans distinction}
+
+Le modèle a été entraîné et testé sur des données de vol simulées, présentées dans le chapitre \ref{chap:generation_donnees}. Les performances du modèle sont comparées aux mêmes modèles que le VAE-LSTM-KL dans le chapitre précédent, à savoir Isolation Forest ("IF") \cite{liu2008isolation}, One-Class SVM \cite{ma2003time}, local outlier factor \cite{breunig2000lof} et USAD \cite{audibert2020usad}, avec leurs hyperparamètres identiques. Afin d'évaluer l'apport de la connaissance des anomalies sur les performances, le modèle HFDAD a aussi été entraîné de manière semi-supervisée sur des données simulées exemptes d'anomalies. Les résultats sont présentés dans le tableau \ref{tab:comparatif_resultats}. La courbe précision-rappel est présentée dans la figure \ref{fig:pr_curve_hybrid_model} afin d'illustrer les performances atteignables avec le modèle. L'aire sous la courbe est de 0.9431.
+
+\begin{table}
+    \centering
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|c|}
+        \hline
+        Modèle                                 & Score $F_1$              & Précision                & Rappel                   & P-R AuC                  \\
+        \hline \hline
+        HFDAD                                  & \textbf{0.9250}          & 0.9139                   & 0.9363                   & \textbf{0.9431}          \\ \hline
+        Isolation Forest                       & 0.4269                   & 0.5135                   & 0.3654                   & 0.3531                   \\ \hline
+        One-class SVM                          & 0.2063                   & 0.1150                   & 0.9995                   & 0.1267                   \\ \hline
+        USAD                                   & 0.3369                   & 0.3528                   & 0.3229                   & 0.2807                   \\ \hline
+        VAE-LSTM-KL                            & 0.6124                   & 0.7732                   & 0.5070                   & 0.6548                   \\ \hline
+        \textcolor{gray}{HFDAD semi-supervisé} & \textcolor{gray}{0.9592} & \textcolor{gray}{0.9481} & \textcolor{gray}{0.9706} & \textcolor{gray}{0.9721} \\ \hline
+    \end{tabularx}
+    \caption{Comparatif des performances de détection d'anomalie sur les données de vol simulées}
+    \label{tab:comparatif_resultats}
+\end{table}
+
+\begin{figure}
+    \centering
+    \includesvg[width=\textwidth]{src/chapitre 4/illustrations/precision_recall_curve.svg}
+    \caption{Courbe précision-rappel pour la détection d'anomalies avec le modèle HFDAD}
+    \label{fig:pr_curve_hybrid_model}
+\end{figure}
+
+Le modèle HFDAD obtient de biens meilleures performances que les modèles de référence et que le modèle VAE-LSTM-KL. Cela est en partie dû à une meilleure détection du givrage qu'avec les modèles de référence.
+
+Le fait d'entraîner le modèle HFDAD uniquement sur des données sans anomalies améliore les performances du modèle pour la détection d'anomalies ($+3.7\%$ de précision, $+3.6\%$ de rappel). Plusieurs raisons peuvent expliquer cet écart de performances. Lors de l'apprentissage non supervisé, la présence d'anomalies dans les données d'entraînement peut perturber le modèle, qui va élargir sa définition de la normalité afin de s'adapter aux données d'entraînement. De plus, les anomalies peuvent être considérées comme un bruit dans les données d'entraînement, ce qui perturbe l'apprentissage du modèle. Cela semble indiquer qu'en cas d'existence d'annotations d'anomalies, les supprimer permet d'augmenter les performances du modèle.
+
+\subsubsection{Comparaison des performances entre la détection des turbulences et la détection du givrage}
+\label{subsubsection:difference_perf_givrage_turbulence}
+
+Comme vu dans le chapitre précédent, les modèles de référence ainsi que VAE-LSTM-KL ont une nette différence de performance entre la détection des turbulences et celle du givrage. Alors que les modèles de référence ont des difficultés à identifier le givrage, le modèle HFDAD détecte les deux types d'anomalies sans problème. Les performances par type d'anomalie sont présentées dans les tableaux \ref{tab:comparatif_detection_turbulence} et \ref{tab:comparatif_detection_givrage}. Pour cela, les modèles sont évalués sur des vols simulés avec un seul type d'anomalies. Les turbulences représentent 5\% du temps de vol pour les données en comportant, et le givrage 6.3\%.
+
+\begin{table}
+    \centering
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|c|}
+        \hline
+        Modèle                                 & Score $F_1$              & Précision                & Rappel                   & P-R AuC                  \\
+        \hline \hline
+        HFDAD                                  & 0.9358                   & 0.9097                   & 0.9635                   & 0.8947                   \\ \hline
+        Isolation Forest                       & 0.6338                   & 0.5298                   & 0.7884                   & 0.4737                   \\ \hline
+        One-class SVM                          & 0.1769                   & 0.1082                   & 0.4853                   & 0.0919                   \\ \hline
+        USAD                                   & 0.3903                   & 0.3164                   & 0.5095                   & 0.3079                   \\ \hline
+        VAE-LSTM-KL                            & \textbf{0.9584}          & 0.9772                   & 0.9403                   & \textbf{0.9843}          \\ \hline
+        \textcolor{gray}{HFDAD semi-supervisé} & \textcolor{gray}{0.9462} & \textcolor{gray}{0.9485} & \textcolor{gray}{0.9440} & \textcolor{gray}{0.9646} \\ \hline
+    \end{tabularx}
+    \caption{Comparatif des performances de détection des turbulences}
+    \label{tab:comparatif_detection_turbulence}
+\end{table}
+
+\begin{table}
+    \centering
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|c|}
+        \hline
+        Modèle                                 & Score $F_1$              & Précision                & Rappel                   & P-R AuC                  \\
+        \hline \hline
+        HFDAD                                  & \textbf{0.8919}          & 0.8621                   & 0.9239                   & \textbf{0.8856}          \\ \hline
+        Isolation Forest                       & 0.1612                   & 0.1004                   & 0.4081                   & 0.0896                   \\ \hline
+        One-class SVM                          & 0.1267                   & 0.0768                   & 0.3621                   & 0.0690                   \\ \hline
+        USAD                                   & 0.1360                   & 0.0790                   & 0.4885                   & 0.0839                   \\ \hline
+        VAE-LSTM-KL                            & 0.2595                   & 0.2260                   & 0.3047                   & 0.1924                   \\ \hline
+        \textcolor{gray}{HFDAD semi-supervisé} & \textcolor{gray}{0.9243} & \textcolor{gray}{0.9119} & \textcolor{gray}{0.9371} & \textcolor{gray}{0.8906} \\ \hline
+    \end{tabularx}
+    \caption{Comparatif des performances de détection du givrage}
+    \label{tab:comparatif_detection_givrage}
+\end{table}
+
+Concernant la détection de turbulences, le modèle HFDAD est légèrement en dessous du VAE-LSTM-KL, mais surpasse les autres modèles comparatifs pour toutes les métriques considérées.
+
+La détection de givrage, qui pose problème aux modèles de référence ainsi qu'au VAE-LSTM-KL, est très bien détectée par le modèle HFDAD. La difficulté des modèles de référence pour détecter le givrage pourrait être expliquée par le faible impact de ce type d'anomalies sur les données. Pour rappel, le givrage est modélisé par des modifications des coefficients de portance et de traînée pouvant aller au maximum jusqu'à une réduction de $8\%$ à $10\%$ du coefficient de portance et une augmentation du coefficient de traînée atteignant généralement une cinquantaine de pourcents. Cela est compensé automatiquement par le contrôleur de vol en augmentant légèrement l'assiette de l'avion et en augmentant la puissance fournie (sous réserve de ne pas avoir atteint la puissance maximale). Les anomalies se retrouvent donc portées par uniquement deux variables, ce qui rend difficile leur détection par les modèles comparatifs. Le modèle HFDAD n'a quant à lui pas de difficultés à détecter le givrage. Pendant les périodes de givrage, il tend à surestimer le coefficient de portance et à sous-estimer le coefficient de traînée. Cela crée un biais dans les résidus qui est détectable.
+
+\subsection{Détection précoce du givrage}
+
+Le givrage est un phénomène dangereux, il est important de pouvoir le détecter rapidement afin de réagir en conséquence. Dans le but de pouvoir évaluer la capacité du modèle à détecter le givrage même léger, des données ont été simulées avec un givrage s'accumulant de manière beaucoup plus progressive, en 10 minutes au lieu d'une minute dans les autres simulations, et sans turbulences. Cela permet d'avoir plus de temps de vol pour des accumulations de glace intermédiaires. La figure \ref{fig:anomaly_score_vs_cd_increase} présente la médiane ainsi que les 1\ier{} et 9\ieme{} déciles du score d'anomalies en fonction de l'augmentation de traînée dûe au givrage.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 4/illustrations/anomaly_score_vs_cd_increase.pdf}
+    \caption{Médiane, 1\ier{} et 9\ieme{} déciles du score d'anomalies selon l'augmentation de traînée dûe au givrage}
+    \label{fig:anomaly_score_vs_cd_increase}
+\end{figure}
+
+Le score d'anomalie augmente de manière quasi linéaire avec l'augmentation de traînée dûe au givrage. Le score d'anomalie lors du givrage maximal se distingue très bien de celui observé en l'absence de givrage. À partir d'un givrage augmentant la traînée de 15\%, le premier décile des scores d'anomalie devient plus important que le $9^{\mathsf{e}}$ décile du score d'anomalies en dehors du givrage. Les performances de détection de givrage en fonction de son intensité sont présentées dans la figure \ref{fig:anomaly_recall_vs_cd_increase}. Ces performances sont définies par les équations \ref{eq:def_precision}, \ref{eq:def_rappel} et \ref{eq:def_score_f1}. Le seuil à partir duquel un givrage est détecté est celui permettant d'obtenir le meilleur score $F_1$ sur l'ensemble des données. En dessous de 10\% d'augmentation de traînée, le givrage est très mal détecté. Une transition a lieu entre 10\% et 15\% d'augmentation de traînée, pour laquelle le modèle arrive bien mieux à détecter le givrage. À partir de 25\% d'augmentation de traînée, le modèle possède un rappel de 100\%, le givrage est systématiquement détecté. Ce résultat est intéressant, car ces valeurs correspondent à un faible givrage de l'avion au regard de vols en conditions réelles (Ranaudo et al. mesurent une augmentation de trainée allant jusqu'à 50\% en conditions givrantes \cite{ranaudo1986measurement}, et Politovich et al. mesurent une augmentation de traînée allant jusqu'à 230\% \cite{politovich1996response}). De plus, ces performances sont à mettre en perspective avec les mauvaises performances des modèles comparatifs (comme vu dans le tableau \ref{tab:comparatif_detection_givrage}).
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 4/illustrations/anomaly_recall_vs_cd_increase.pdf}
+    \caption{Performances de détection d'anomalies selon l'augmentation de traînée dûe au givrage}
+    \label{fig:anomaly_recall_vs_cd_increase}
+\end{figure}
+
+\subsection{Utilité de la suppression du vol de croisière lors de l'entraînement}
+
+L'entrainement de modèles d'apprentissage sur des données déséquilibrées peut réduire ses performances. Dans le cas de données de vol, les phases de croisière présentent des données très similaires. En définissant ici la croisière comme étant les parties de vol pendant lesquelles l'avion a une vitesse verticale de moins de $3m.s^{-1}$ et une gîte de moins de $10^\circ$, cette phase représente 46\% des données de vol. Les données simulées étant basées sur des plans de vol d'un avion réalisant des campagnes de mesures, la proportion serait encore plus importante dans le cadre de transport de passagers ou de marchandises.
+
+Pour entraîner un modèle sur un jeu de données déséquilibré, il existe différentes approches. La méthode la plus courante consiste à ajuster la fonction de perte en lui appliquant un coefficient. Ce coefficient est défini de façon à réduire l'impact des données surreprésentées, ce qui limite leur influence lors de la mise à jour des paramètres du modèle. Ce n'est pas la méthode retenue ici, afin de ne pas complexifier la fonction de perte et pour accélérer l'entraînement. Une autre possibilité est de ne pas utiliser l'ensemble des données surreprésentées. En plus du rééquilibrage du jeu de données, cela permet d'accélérer l'apprentissage et de limiter l'utilisation de ressources lors de l'apprentissage, tout particulièrement pour des vols de transport de passagers ou de marchandises, pour lesquels la phase de croisière représente généralement la majorité du temps de vol. Plusieurs entraînements sont réalisés : avec l'ensemble des données, avec la suppression de 90\% des données de croisière, avec la suppression de 50\% des données de croisière et sans les données de croisière. Les résultats sont présentés dans le tableau \ref{tab:comparatif_suppression_donnees_croisiere}. Les vols d'évaluation du modèle ne sont en revanche pas modifiés.
+
+\begin{table}
+    \centering
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|c|}
+        \hline
+        Données d'entraînement                & Score $F_1$     & Précision & Rappel & P-R AuC         \\ \hline
+        Données complètes                     & 0.9122          & 0.9024    & 0.9222 & 0.9367          \\ \hline
+        Données avec 50\% du vol de croisière & 0.9209          & 0.9118    & 0.9307 & \textbf{0.9554} \\ \hline
+        Données avec 10\% du vol de croisière & 0.9047          & 0.8932    & 0.9166 & 0.9124          \\ \hline
+        Données hors vol de croisière         & \textbf{0.9250} & 0.9139    & 0.9363 & 0.9431          \\ \hline
+    \end{tabularx}
+    \caption{Comparatif de performances selon l'utilisation de l'ensemble des données lors de l'entraînement du modèle}
+    \label{tab:comparatif_suppression_donnees_croisiere}
+\end{table}
+
+Les performances obtenues varient très peu quelle que soit la proportion de données de croisière supprimées. Les meilleures performances sont obtenues pour un entraînement sans les données de croisière, mais le gain de performance est si marginal qu'il peut être lié au hasard de l'initialisation. Afin d'accélérer les entraînements et de limiter l'utilisation de la mémoire, l'ensemble des résultats présentés dans ce chapitre sont obtenus avec un entraînement sans les données de croisière.
+
+La suppression de la phase de croisière dans les données de vol ne limite pas le domaine de vol observé des données d'entraînement, car la vitesse de croisière est atteinte avant l'altitude de croisière et est maintenue lors du début de la descente. Le vol de croisière ne comporte donc pas de conditions de vol qui ne sont pas observées dans les autres phases de vol. Dans le cas où le vol de croisière comporterait des conditions de vol qui ne sont pas observées dans d'autres phases de vol, il conviendrait de ne pas supprimer entièrement le vol de croisière des données d'entraînement.
+
+\subsection{Importance du domaine de vol dans les données d'entraînement}
+
+Il est bien établi que les réseaux de neurones sont peu performants en extrapolation, notamment lorsqu'ils rencontrent des données en dehors de leur domaine d'apprentissage \cite{barnard1992extrapolation}. Cela peut poser un risque de diminuer les performances du modèle dans le cas où les données d'entraînement ne comporteraient pas l'ensemble du domaine de vol rencontré lors de l'inférence. La détection d'anomalies par le modèle HFDAD étant liée à sa capacité à estimer correctement les coefficients aérodynamiques et la poussée, le risque est d'obtenir plus de faux positifs si une inférence est réalisée en dehors du domaine de vol des données d'entraînement. Afin de pouvoir évaluer ce risque, un test a été réalisé en limitant volontairement le domaine de vol lors de l'entraînement. Un entraînement est réalisé en limitant les données d'entraînement à un nombre de Mach maximum de 0.606, représentant le $9^{\mathsf{e}}$ décile des données. Le modèle est ensuite testé sur l'ensemble des données. Le score d'anomalie en fonction du nombre de Mach est présenté sur la figure \ref{fig:anomaly_score_vs_mach_reduced_flight_enveloppe}.
+
+\begin{figure}
+    \centering
+    \includesvg[width=\textwidth]{src/chapitre 4/illustrations/anomaly_score_vs_mach_number_limited_enveloppe.svg}
+    \caption{Score d'anomalie en fonction du nombre de Mach, selon si le modèle a été entraîné ou non sur l'ensemble du domaine de vol}
+    \label{fig:anomaly_score_vs_mach_reduced_flight_enveloppe}
+\end{figure}
+
+Lorsque le modèle est évalué sur des données qui sortent du domaine de vol observé à l'entraînement, le score d'anomalies augmente, et ce d'autant plus que l'on s'éloigne du domaine de vol observé à l'entraînement. Cela signifie que lorsque l'on sort du domaine de vol sur lequel l'apprentissage a été réalisé, le score d'anomalie augmente indépendamment de la présence d'anomalies. Le nombre de faux positifs s'en trouve alors augmenté. Dans le cas de ce test, avec un entraînement utilisant les neuf premiers déciles du nombre de Mach comme domaine d'entraînement, les conséquences sur les performances sont légères (-1.6\% de précision et -1.9\% de rappel), mais ce serait un point de vigilance à prendre en compte dans le cadre d'une application sur un système réel.
+
+\subsection{Classification des anomalies}
+\label{section:classification_anomalies}
+
+Les anomalies rencontrées en aéronautique peuvent avoir différents effets sur la dynamique du vol. Les effets sur la dynamique de l'avion étant différents, l'impact des anomalies sur les résidus du modèle peut varier. Les résidus du modèle HFDAD peuvent donc être étudiés afin de classifier les anomalies rencontrées par l'avion.
+
+La figure \ref{fig:residus_turb_vs_givrage} montre l'impact des turbulences et du givrage sur les résidus. Lors de turbulences, l'ensemble des résidus est bien plus variable et atteint des valeurs plus élevées en valeur absolue. Lors du givrage, seules les équations en translation sur X et sur Z sont affectées, car l'effet du givrage est une augmentation anormale de la trainée et une diminution anormale de la portance. Ces deux types d'anomalies peuvent donc être distinguées par observation des résidus.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 4/illustrations/residue_for_icing_and_turb.pdf}
+    \caption{Exemple de résidus du modèle pour le givrage et les turbulences. Ces deux types d'anomalies ont des effets différents sur les résidus.}
+    \label{fig:residus_turb_vs_givrage}
+\end{figure}
+
+Pour cela, une métrique de distinction d'anomalie est proposée. Elle consiste en la différence d'une métrique mesurant la variabilité des résidus des équations en rotation et d'une métrique mesurant les biais des résidus des équations en rotation. La définition de cette métrique est donnée par l'équation \ref{eq:def_metrique_distinction_anomalies}. Les valeurs de $W$ pour le calcul de $\sigma$ et de $\alpha$ pour le calcul de $\mu$ sont les mêmes que celles utilisées pour la détection d'anomalies.
+
+\begin{eqnarray}
+    \Delta_t = \sum_{i \in {x,y,z}} \frac{\mu_{Res_i, t}}{E[\mu_{Res_i}]} - \sum_{i \in {l,m, n}} \frac{\sigma_{Res_i, W,t}}{E[\sigma_{Res_i, W}]}
+    \label{eq:def_metrique_distinction_anomalies}
+\end{eqnarray}
+
+Le signe de cette métrique permet d'estimer le type d'anomalie rencontrée : positif pour du givrage et négatif pour des turbulences. Un exemple de distinction des anomalies est présenté sur la figure \ref{fig:anomaly_distinction}. Mis à part quelques erreurs sur le début de périodes de givrage qui sont classifiées à tort comme étant des turbulences, les anomalies détectées sont bien classifiées. Le tableau \ref{tab:perf_distinction_anomalies} récapitule les performances obtenues concernant la distinction des turbulences et du givrage. Le seuil de détection d'anomalies utilisé est le même que dans la partie \ref{section:detection_anomalies}. Les données comportant simultanément du givrage et des turbulences sont exclues du calcul de performances.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.9\textwidth]{src/chapitre 4/illustrations/anomalies_distinction.pdf}
+    \caption{Distinction des turbulences et du givrage à l'aide du modèle}
+    \label{fig:anomaly_distinction}
+\end{figure}
+
+\begin{table}
+    \begin{tabularx}{\textwidth}{|X|c|c|c|c|}
+        \cline{2-5}
+        \multicolumn{1}{c|}{}                             & Score $F_1$ & Précision & Rappel & P-R AuC \\
+        \hline
+        Détection givrage entrainement non supervisé      & 0.9220      & 0.9089    & 0.9354 & 0.8821  \\ \hline
+        Détection givrage entrainement semi-supervisé     & 0.8893      & 0.8279    & 0.9606 & 0.6592  \\ \hline
+        Détection turbulence entrainement non supervisé   & 0.9628      & 0.9561    & 0.9696 & 0.9773  \\ \hline
+        Détection turbulences entrainement semi-supervisé & 0.8345      & 0.9337    & 0.7544 & 0.8141  \\ \hline
+    \end{tabularx}
+    \caption{Performance de classification des anomalies détectées par le modèle}
+    \label{tab:perf_distinction_anomalies}
+\end{table}
+
+Les turbulences et le givrage sont correctement classifiés par le modèle.
+
+Lors d'un entraînement semi-supervisé (vols sans anomalies), les performances obtenues sont en deçà de celles obtenues en réalisant un entraînement non supervisé. Dans ce cas, le score de distinction est moins élevé et plus variable pour les turbulences, et le modèle les classifie alors en partie comme du givrage.
+
+L'objectif ici n'est pas seulement de faire la distinction entre le givrage et les turbulences, mais de montrer que des anomalies différentes peuvent avoir un impact différent sur les résidus du modèle et permettre une identification des anomalies. Ce principe pourrait être généralisé à d'autres types de systèmes, régis par plusieurs équations, en utilisant le même type d'architecture que celui proposé dans le cadre des équations de la dynamique du vol.
+
+\section{Reconstruction des coefficients aérodynamiques et de la poussée à l'aide du modèle}
+
+Bien que ce ne soit pas son but premier, le modèle réalise une estimation des coefficients aérodynamiques et de la poussée. Le système formé par les équations \ref{eq:dynamique_du_vol_translation_p_t_y}, \ref{eq:dynamique_vol_rotation_x}, \ref{eq:dynamique_vol_rotation_y} et \ref{eq:dynamique_vol_rotation_z} est inversible et permet de déterminer les valeurs de $C_y$, $C_l$, $C_m$ et $C_n$, mais le système formé par les équations \ref{eq:dynamique_du_vol_translation_p_t_x} et \ref{eq:dynamique_du_vol_translation_p_t_z} est sous déterminé pour déterminer les variables $C_x$, $C_z$ et $\mathcal T$. Le modèle permet donc de déterminer les contributions de la portance, de la traînée et de la poussée pour la dynamique dans les directions verticales et longitudinales. La qualité de la reconstruction des variables est présentée dans le tableau \ref{tab:perf_reconstruction_variables}. Le score utilisé est l'erreur absolue médiane en pourcentage, notée $\mathsf{MdAPE}$. Sa définition est donnée dans l'équation \ref{eq:def_MdAPE}, pour l'estimation d'une variable $y$ par une variable $\hat y$. Contrairement à l'erreur moyenne absolue en pourcentage ($\mathsf{MAPE}$), cette métrique permet de ne pas prendre en compte de manière disproportionnée les erreurs lorsque la valeur vraie est proche de 0.
+
+\begin{equation}
+    \mathsf{MdAPE}(\hat y, y) = \mathsf{median} \left( \left| \frac{\hat{y}_i - y_i}{y_i} \right| \times 100 \right)
+    \label{eq:def_MdAPE}
+\end{equation}
+
+\begin{table}
+    \centering
+    \begin{tabular}{|c|c|c|}
+        \hline
+        Variable     & MdAPE (\%) entraînement & MdAPE (\%) entraînement \\
+        reconstruite & non supervisé           & semi-supervisé          \\ \hline
+        $C_x$        & 0.83                    & 0.23                    \\ \hline
+        $C_y$        & 0.32                    & 0.22                    \\ \hline
+        $C_z$        & 0.19                    & 0.25                    \\ \hline
+        $C_l$        & 34.09                   & 34.25                   \\ \hline
+        $C_m$        & 49.92                   & 50.73                   \\ \hline
+        $C_n$        & 1.55                    & 1.43                    \\ \hline
+        $\mathcal T$ & 0.97                    & 0.19                    \\ \hline
+    \end{tabular}
+    \caption{Performances du modèle pour l'estimation des coefficients aérodynamiques et de la poussée}
+    \label{tab:perf_reconstruction_variables}
+\end{table}
+
+Les variables $C_x$, $C_y$, $C_z$, $C_n$ et $\mathcal T$ sont reconstruites de manière très fidèle tandis que les variables $C_l$ et $C_m$ présentent des erreurs de reconstruction significatives.
+
+Les coefficients de traînée, de portance et la poussée sont bien reconstruits ($C_x$, $C_z$ et $\mathcal T$), avec des erreurs médianes respectives de 0.83\%, 0.19\% et 0.97\%. Ce résultat est particulièrement intéressant, étant donné que le système formé par les équations \ref{eq:dynamique_du_vol_translation_p_t_x} et \ref{eq:dynamique_du_vol_translation_p_t_z} est sous déterminé. Le modèle arrive donc à séparer les contributions de la portance, la traînée et la poussée dans la dynamique de l'avion dans le plan de symétrie de l'avion. Il est possible d'appliquer ce type de modèle à d'autres systèmes sous-déterminés, un exemple est discuté en partie \ref{section:estimation_param_systeme_sous_determine}. Les variables $C_x$, $C_z$ et $\mathcal T$ sont définies de manière déterministe par le simulateur. En dehors des perturbations dues aux turbulences, les variables fournies aux MLPs chargés de les estimer (précisées dans la partie \ref{subsection:architecture_du_modele}) sont celles qui permettent au simulateur de les définir en premier lieu. Dans le cas de données réelles, il serait possible que les variables reconstruites soient influencées par des paramètres non mesurés ou inconnus. L'étude de la robustesse de l'estimation des variables au manque de certaines données d'entrée n'a pas été réalisée ici, mais pourrait faire l'objet de futurs développements.
+
+Les coefficients aérodynamiques de force latérale $C_y$ et de rotation en lacet $C_n$ sont également bien reconstruits, avec des erreurs médianes respectives de 0.32\% et 1.55\%. Ces coefficients peuvent être déterminés en inversant les équations \ref{eq:dynamique_du_vol_translation_p_t_y} et \ref{eq:dynamique_vol_rotation_z}. Cependant, le modèle HFDAD ne les obtient pas à partir de données d'accélération, mais à partir de l'état de l'avion et des commandes appliquées. Cela pourrait être utilisé afin de déterminer les performances de l'avion dans des configurations données.
+
+Les coefficients aérodynamiques de rotation liés au roulis et au tangage sont beaucoup moins bien reconstruites par le modèle, avec une erreur médiane d'un tiers de la valeur réelle pour $C_l$ et même de la moitié de la valeur réelle pour  $C_m$. Plusieurs facteurs expliquent cette différence de performances. Premièrement, les coefficients aérodynamiques ont des valeurs centrées sur 0, l'erreur relative est donc augmentée par rapport par exemple au coefficient de traînée qui est toujours positif. Deuxièmement, les turbulences dégradent la performance de reconstruction des coefficients aérodynamique en rotation. Les turbulences sont ajoutées sont la forme de perturbations de deux types : des perturbations en translation et des perturbations en rotation. Les perturbations en translation ont une influence sur les angles d'attaque ($\alpha$) et de dérapage ($\beta$). Ces angles sont utilisés en entrée des MLPs estimant les coefficients aérodynamiques en translation, ce qui limite la sensibilité du modèle aux perturbations en translation. Les perturbations en rotation ont une influence directe sur les différents coefficients aérodynamiques. Aucune variable en entrée des MLPs estimant les coefficients aérodynamique en rotation ne permet de prendre en compte ces perturbations, ce qui limite donc la capacité du modèle à reconstruire ces coefficients aérodynamiques. Sur un avion comportant des mesures anémométriques redondantes à plusieurs endroits distincts, l'utilisation des différentes mesures en entrée des MLPs pourrait augmenter les performances du modèle. En effet, le différentiel des angles aérodynamique et de la vitesse air selon l'emplacement sur l'avion pourrait informer les MLPs sur la nature des perturbations subies par l'appareil.
+
+L'impact des turbulences et du givrage dans les données d'entraînement sur la qualité de reconstruction n'apparaît pas clairement défini. Deux mécanismes opposés pourraient expliquer cette observation. D'un côté, ces phénomènes pourraient introduire du bruit dans les données, limitant ainsi la capacité d'apprentissage du modèle. De l'autre, un entraînement sans anomalies exige du modèle une capacité d'extrapolation lors de l'inférence sur des données test contenant des anomalies, ce qui rend la tâche plus complexe.
+
+\section{Utilisation de modèle hybride pour l'estimation de variables dans un système sous-déterminé}
+\label{section:estimation_param_systeme_sous_determine}
+
+Dans notre cas, l'utilisation des équations de la dynamique de l'avion permet au modèle de séparer les contributions de la traînée, de la portance et de la poussée. Ce même type d'architecture peut être envisagé avec l'utilisation d'équations issues d'autres systèmes physiques afin d'estimer des variables d'un système sous-déterminé.
+
+Une autre architecture de ce type a pu être développée au début de cette thèse, dans le contexte de la détermination de consommation électrique thermosensible à l'échelle de la France. La thermosensibilité est définie comme la dépendance de la consommation électrique à la température. Il est possible de définir la consommation thermosensible comme étant la consommation dépendant de la température et la consommation non thermosensible ou calendaire comme étant la consommation indépendante de la température. Sa connaissance permet de mieux prévoir la consommation électrique afin d'anticiper les pics de consommation et d'équilibrer l'offre et la demande sur le  réseau électrique. Les principales composantes de la consommation thermosensibles sont le chauffage et la climatisation, mais certains appareils comme les chauffe-eau ou les réfrigérateurs n'ont qu'une partie de leur consommation électrique qui est thermosensible.
+
+La détermination des consommations thermosensibles et calendaire à partir de la consommation totale est un problème sous-déterminé. En faisant l'hypothèse que les variables dont dépendent ces deux consommations sont disjointes, il est possible de les estimer avec un modèle ayant une architecture similaire à celle du modèle de détection d'anomalies et de reconstruire ces deux types de consommations électriques. Ces travaux ont fait l'objet d'un article dans le journal Applied Energy \cite{dampeyrou2024unsupervised} présenté en annexe \ref{annexes:article_RTE}.
+
+\section{Conclusion}
+
+Ce chapitre propose un modèle exploitant les équations de la dynamique du vol d'un aéronef pour la détection d'anomalies à partir de données issues de l'instrumentation de bord. Ce modèle s'appuie sur des variables couramment mesurées dans l'aviation commerciale. Son entrainement non supervisé constitue un atout majeur, éliminant le besoin d'annotations spécifiques des anomalies. La physique du système avion est intégrée de deux manières dans le modèle : l'architecture du modèle impose des relations entre les variables, et la dépendance des coefficients aérodynamiques et de la poussée est restreinte aux seules variables identifiées comme influentes. Les résultats obtenus sur des données simulées démontrent des performances convaincantes du modèle, surpassant celles de méthodes classiques telles qu'Isolation Forest, One-Class SVM et USAD, ainsi que le modèle VAE-LSTM-KL. En particulier, le givrage, très mal détecté par les modèles de référence, est détecté avec de bonnes performances avec le modèle HFDAD. Sur les données utilisées, le givrage est détecté avec un rappel de 100\% dès lors qu'il augmente la traînée de plus de 25\%. Sa capacité à s'adapter à divers types d'avions, sous réserve que les variables requises soient disponibles, ainsi que l'utilisation d'équations du vol génériques indépendantes des caractéristiques spécifiques de l'appareil, constituent des avantages notables. De plus, la faible complexité computationnelle du modèle rend son apprentissage accessible sur un ordinateur de bureau et permet une inférence rapide, ouvrant ainsi la voie à une intégration en temps réel dans un système embarqué. L'exploitation des résidus issus de six équations physiques permet la distinction entre différents types d'anomalies ayant des effets distincts sur l'appareil. Sur les données utilisées, le givrage et les turbulences sont très bien détectés et distingués. L'architecture du modèle permet par ailleurs une estimation précise des coefficients aérodynamiques et de la poussée. Le modèle présenté constitue une approche prometteuse et généralisable à d'autres systèmes physiques impliquant plusieurs équations, pour la détection et la distinction d'anomalies, ainsi que pour l'estimation de variables non mesurées dans des contextes variés. Il a fait l'objet de présentation en conférences nationales et internationales \cite{dampeyrou2023airplane, dampeyrouflight} et est l'objet d'un article de revue en cours de rédaction.
+
+%\textcolor{red}{PARTIE RÉDIGÉE ORIGINELLEMENT POUR L'ARTICLE, À RELIRE ET À ADAPTER, JE NE PARLE PAS DU TOUT DE LA PARTIE RECONSTRUCTION}
+
+%Un modèle PINN utilisant les équations de la dynamique du vol a été proposé pour détecter les anomalies sur des données d'avion. Le modèle est non intrusif et n'utilise que des données généralement mesurées sur les avions commerciaux. Il est entraîné de manière non supervisée, et ne nécessite donc pas d'annotation concernant des détections d'anomalies dans les données. Les résultats obtenus sur des données de simulation montrent que le modèle obtient de bonnes performances. Il performe mieux que Isolation Forest, One-Class SVM et USAD. Le givrage est notamment bien mieux détecté par le modèle proposé que par les modèles comparatifs. Ce système est adaptable à n'importe quel avion, pour autant que les variables nécessaires soient mesurées.. Les équations du vol utilisées sont génériques et ne dépendent pas des caractéristiques de l'avion. La faible complexité du modèle rend l'apprentissage possible sur un ordinateur de bureau. L'inférence est elle aussi très rapide, une inférence en temps réel de manière embarquée est envisageable. L'utilisation des résidus de 6 équations permet de distinguer les anomalies qui auraient des effets physiques différents sur l'avion. Ce modèle serait adaptable pour d'autres systèmes physiques mettant en jeu plusieurs équations.
+
+%Le modèle nécessite des données de vol dans l'ensemble du domaine de vol. Sinon, il y a un risque que le modèle génère des faux positifs en ouvrant le domaine de vol. Dans le cas où certaines variables impactant la dynamique de vol ne seraient pas connues, il est possible que les résidus varient de manière trop importante pour pouvoir détecter les anomalies de manière précise. Cela pourrait être le cas avec les moments d'inertie, qui nécessitent la connaissance de la géométrie de l'avion et de la répartition du carburant au cours du vol. L'hypothèse de centre de gravité fixe par rapport à l'avion est une hypothèse forte, qui peut être mise en difficulté par le déplacement de personnes dans l'avion ou par la consommation de carburant. La consommation de carburant pourrait être prise en compte en affinant le modèle, mais pas le déplacement de personnes dans l'avion. Cela risque d'augmenter les résidus des équations en rotation et de dégrader les performances de détection d'anomalies du modèle.

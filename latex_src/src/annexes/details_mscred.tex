@@ -1,0 +1,32 @@
+MSCRED est une méthode de détection d'anomalies dans les séries temporelles multi-variées, s'appuyant sur la reconstruction de "matrices de signature" ("signature matrix" dans l'article original) du signal. MSCRED est un acronyme signifiant "Multi Scale Convolutional Recurrent Encoder-Decoder". Ce modèle a été proposé en 2019 par Zhang et al. \cite{zhang2019deep}. Le principe du modèle est de ne pas reconstruire les séries temporelles directement, mais plutôt une matrice représentant les relations entre les différentes séries temporelles. L'idée sous jacente est que lors d'anomalies, les corrélations entre les différents capteurs seront différentes de celles en l'abscence d'anomalies, ce qui rend la reconstruction plus difficile pour le modèle. L'article présente de bonnes performances pour le modèle et est très régulièrement cité (plus de 1000 citations) comme une référence concernant la détection d'anomalies sur des séries temporelles multi-variées. Il soulève cependant plusieurs interrogations et le modèle n'est donc pas utilisé comme comparaison avec les modèles proposés.
+
+L'architecture du modèle est composée de plusieurs parties distinctes. L'ensemble du processus est décrit par la figure \ref{fig:framework_mscred}, issue de l'article original.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{src/chapitre 1/figures/framework_mscred.png}
+    \caption{Architecture du modèle MSCRED, image issue de l'article original.}
+    \label{fig:framework_mscred}
+\end{figure}
+
+Tout d'abord, des matrices de signature sont créées. Il s'agit de matrices de corrélation sur plusieurs échelles temporelles. Ces matrices permettent de capturer les relations spaciales et temporelles entre les données.
+
+Les matrices de signature sont ensuite reconstruites par un autoencodeur formé d'un ensemble de couches complexes, comportant convolutions, LSTMs et deconvolutions. La figure \ref{fig:framework_mscred} décrit l'architecture de cette reconstruction. L'encodeur est composé de convolutions (au sens couche d'apprentissage profond du terme) successives, certaines réduisant la dimension des données en appliquant un stride de 2 dans les convolutions. Le décodeur est composé de couches de déconvolution successives, certaines augmentant la dimension à l'aide d'un stride de 2. Ces déconvolutions prennent en entrée la sortie de la couche précédente, mais aussi des données calculées à l'aide d'éléments intermédiaires de l'encodeur, comme présenté dans la figure \ref{fig:framework_mscred}. Les éléments intermédiaire de l'encodeur sont transformés à l'aide de ConvLSTM avec mécanisme d'attention, une couche créée spécialement pour ce modèle.
+
+Les matrices de signature ainsi reconstruites sont comparées aux matrices de signatures initiales. L'erreur de reconstruction est utilisée comme score d'anomalies. La localisation des erreurs dans la matrice de signature peut être utilisée pour déterminer la ou les séries temporelles en cause dans l'anomalie.
+
+
+L'approche du modèle est très intéressante. La reconstruction d'une matrice de corrélation plutôt que de reconstruire le signal directementest une idée qui semble très pertinente, et qui permet d'identifier les séries temporelles mises en cause dans les anomalies. Cependant, deux éléments me semblent problématiques dans l'architecture du modèle.
+
+D'une part, l'utilisation de couches de convolution 2D et déconvolution 2D me semble inadaptée à la la reconstruction de matrices de corrélations. Les couches de convolution et déconvolution 2D sont bien adaptées au traitement des images, en effectuant des transformation préservant la structure spaciale et en extrayant des caractéristiques locales, comme des bords, des textures ou des motifs. Cependant, une matrice de corrélation est différente d'une image. Sauf cas particulier, l'ordre des séries temporelles ne décrit pas une structure spaciale. L'utilisation d'une convolution 2D ne me semble donc pas pertinente dans ce cas. Par exemple : pourquoi mettre en relation la corrélation entre des signaux numérotés 3 et 4 avec celle entre des signaux 5 et 6 plutôt qu'une correlation entre des signaux que la numérotation aura placé plus loin ? Les relations locales forcées par l'utilisation de convolutions 2D me semblent inadaptées à des matrices de corrélation. Ce point, ainsi que l'influence de la numérotation des séries sur le modèle, n'est pas abordé par l'article.
+
+D'autre part, le détail des dimensions dans la reconstruction des matrice de corrélation semble inadapté à un problème de détection d'anomalies. Les modèles de détection d'anomalies par reconstruction utilisant de l'apprentissage profond nécessitent un goulot d'étranglement dans la dimension des données. C'est ce goulot d'étranglement qui force le modèle à compresser les données et à en apprendre une représentation simplifiée. En abscence de ce goulot d'étranglement, le modèle peut simplement recopier l'entrée afin de la reconstruire. Dans le cas de MSCRED, l'utilisation des ConvLSTM entre l'encodeur et le décodeur crée une possibilité pour les données d'être recopiées sans passage par une réduction de dimension. La figure \ref{fig:detail_shortcut_MSCRED} montre la partie du modèle par laquelles les données peuvent passer de l'encodeur au décodeur par une simple copie. Les premières convolutions et utilisations de ConvLSTM génèrent des données de dimension plus grande que la taille des matrices de signature.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.4\textwidth]{src/chapitre 1/figures/shortcut_MSCRED.png}
+    \caption{Détail de la partie de l'architecture de MSCRED permettant le passage des données par une simple copie.}
+    \label{fig:detail_shortcut_MSCRED}
+\end{figure}
+
+En raison de ces faiblesses architecturales du modèle MSCRED, j'ai choisi de ne pas l'utiliser comme comparaison dans les travaux de cette thèse.

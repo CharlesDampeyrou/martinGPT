@@ -1,0 +1,357 @@
+\mychapterpage{Détection de givrage par estimation d'état}{src/chapitre 5/abstract.tex}
+
+%\chapter{Détection de givrage par estimation d'état}
+\label{chap:ekf-hinf}
+
+\section{Introduction}
+
+Ce chapitre présente une méthode d'estimation de l'état d'un avion pour détecter l'apparition de givrage. Comme expliqué dans le chapitre \ref{chap:generation_donnees}, le givrage est un phénomène dangereux, dont les conséquences peuvent être fatales. Il dégrade les performances de l'avion ainsi que sa contrôlabilité et réduit les marges de sécurité. En aviation commerciale, le risque est généralement anticipé par la mesure des conditions météorologiques (température, humidité, présence de gouttelettes surfondues), mais il est également détecté à l'aide de capteurs d'accumulation de glace sur l'avion \cite{FAA_AC25_1419_2}. Ces capteurs peuvent être de différents types (capteurs vibrants, sondes chauffées, capteurs capacitifs, etc.) et mesurent la présence de glace de manière locale. Cette détection locale du givrage ne rend pas compte de son impact sur le vol de l'appareil. Des méthodes utilisant des capteurs déjà présents sur l'avion peuvent permettre de détecter le givrage autrement et ainsi apporter de la redondance.
+
+Les résultats présentés dans le chapitre \ref{chap:modele_reconstruction} montrent que les méthodes de détection d'anomalies généralistes ont des difficultés à détecter le givrage. Le modèle HFDAD présenté dans le chapitre \ref{chap:hybrid_model} identifie correctement le givrage, mais présente l'inconvénient d'utiliser des perceptrons multicouches, qui estiment les coefficients aérodynamiques sous la forme d'une "boite noire", ce qui peut limiter la confiance dans le modèle. L'approche proposée ici repose sur l'estimation de paramètres aérodynamiques de l'avion par des méthodes d'assimilation de données (filtre de Kalman étendu et filtre $H_\infty$), ce qui permet de détecter l'apparition de givrage sans utiliser de capteur dédié, et en utilisant un algorithme explicable. Les termes désignés ici comme "paramètres aérodynamiques" sont des variables ayant une influence sur les coefficients aérodynamiques. De plus, par rapport aux capteurs physiques de givrage, cette approche permet également d'estimer les performances de l'avion. Le filtre de Kalman étendu (EKF) \cite{kalman1960new} et le filtre $H_\infty$ \cite{hassibi1999indefinite} sont deux méthodes de filtrage permettant l'estimation de l'état d'un système dynamique dans le cadre de mesures bruitées. Ces méthodes servent principalement à la correction mesures bruitée et à la fusion de données de capteurs, l'application la plus connue étant la correction de mesures de navigation \cite{leondes1970theory}. Ces filtres peuvent aussi être utilisés dans le cadre de détection d'anomalies, que ce soit par l'utilisation du terme d'innovation du filtre \cite{wang2020real}, ou en analysant l'évolution des variables estimées \cite{an2005hydraulic}.
+
+Parmi les travaux cherchant à détecter du givrage sans utiliser de capteur dédié, Deiler et al. \cite{deiler2020performance} identifient les performances des avions et des moteurs sur un historique de vol. Un bilan de puissance de l'avion est effectué et comparé à la référence précédemment établie. Le givrage est détecté lorsque l'écart entre la variation d'énergie mesurée et la référence dépasse un seuil. Les données de 75 000 vols de Boeing 737-700 et 737-800 sont utilisées pour établir les performances de référence. Des tests sur des simulations permettent aux auteurs d'affirmer que leur approche permet de détecter l'ensemble des épisodes de givrage sans faux positif. Melody et al. \cite{melody2001h} (2001) estiment la dérivée partielle du moment en tangage par rapport à l'angle d'attaque à l'aide du filtre $H_\infty$. Ils détectent le givrage lorsque la valeur de ce paramètre descend sous un seuil fixé. La méthodologie utilisée nécessite cependant de ne pas avoir de variations dans la commande de gouverne de profondeur, ce qui complique la mise en œuvre en situation réelle. De manière similaire, Dong et al. \cite{dong2013research} estiment plusieurs paramètres aérodynamiques à l'aide d'un filtre $H_\infty$ et de séquences de commandes particulières (commandes d'ailerons et de gouverne en créneau), et utilisent ces estimations avec un réseau de neurones pour identifier la présence et la localisation du givrage. Similairement à la méthode de Melody et al., la méthode n'est pas applicable telle quelle à un cas réel, car elle nécessite d'appliquer des commandes spécifiques. Aykan et al. \cite{aykan2005aircraft} utilisent quant à eux une autre approche, également basée sur l'estimation des paramètres aérodynamiques de l'avion. Ceux-ci sont estimés dans une modélisation linéarisée de l'avion à l'aide d'un filtre de Kalman étendu (\textit{Extended Kalman Filter}, EKF). Le terme d'\textit{innovation} \textemdash{} c'est-à-dire la différence entre les mesures réelles et les prédictions du filtre \textemdash{} est observé. Si cet écart dépasse un seuil, une alerte est déclenchée. L'EKF est par ailleurs utilisé par Chowdhary et al. \cite{chowdhary2010aerodynamic} en complément d'un filtre de Kalman sans parfum dans le but d'estimer des paramètres aérodynamiques liés à la dynamique longitudinale de l'avion. Melody et al. \cite{melody2000parameter} (2000) ont aussi utilisé l'EKF pour estimer des paramètres aérodynamiques liés au coefficient aérodynamique en tangage, mais ils concluent que cette méthode n'est pas efficace pour leur application et privilégient une approche utilisant le filtre $H_\infty$.
+
+La méthode présentée dans ce chapitre consiste à identifier des paramètres aérodynamiques constitutifs des coefficients aérodynamiques à l'aide de filtres de Kalman étendus ou de filtres $H_\infty$. Pour cela, la modélisation de l'avion à 6 degrés de liberté proposée dans le chapitre \ref{chap:generation_donnees} est séparée en 4 sous-systèmes indépendants pouvant chacun être identifié par un filtre de Kalman étendu ou par un filtre $H_\infty$. Le modèle résultant est appelé IFIDEKF (\textit{In-Flight Icing Detection using Extended Kalman Filters}). Cela permet de faciliter l'initialisation des filtres, qui est une problématique récurrente lors de l'utilisation de ces méthodes \cite{schneider2013not}. Les paramètres recherchés peuvent être identifiés sans que cela ne nécessite de manœuvre particulière. Ce chapitre est organisé de la manière suivante. La section \ref{sec:presentation_ekf_Hinf} rappelle le fonctionnement du filtre de Kalman étendu et du filtre $H_\infty$. La section \ref{sec:systeme_avion_ekf_Hinf} présente la modélisation de l'avion et sa séparation en quatre sous-systèmes pour l'application des filtres. Enfin, la section \ref{sec:resultats_ekf_Hinf} présente les résultats obtenus à l'aide de cette méthode.
+
+\section{\texorpdfstring{Estimation d'état avec le filtre $H_\infty$ et le\\filtre de Kalman étendu}{Estimation d'état avec le filtre H∞ et le filtre de Kalman étendu}}
+\label{sec:presentation_ekf_Hinf}
+
+Le filtre de Kalman étendu et le filtre $H_\infty$ sont deux méthodes de filtrage récursives destinées à l'estimation d'état dans des systèmes dynamiques. Tous deux reposent sur une structure commune de prédiction-correction, utilisant une linéarisation locale du modèle à l'aide des jacobiennes et d'un calcul de gain pour combiner la dynamique du système et les mesures observées. Leur différence principale réside dans la philosophie : l'EKF adopte une approche stochastique et est optimal sous hypothèse de bruit gaussien connu, tandis que le filtre $H_\infty$ suit une approche déterministe visant la robustesse, et minimise une borne supérieure de l'erreur dans le pire cas avec un bruit d'énergie bornée, mais sans hypothèse concernant la distribution du bruit.
+
+\subsection{Formalisme utilisé}
+
+Le système considéré est défini par un état $x$ et un vecteur de contrôle $u$. L'évolution du système est régie par l'équation \ref{eq:def:dynamique_EKF} avec $f$ la fonction de transition connue.
+
+\begin{equation}
+    \hat{x_k} = f(x_{k-1}, u_{k-1}) + w_{k-1}
+    \label{eq:def:dynamique_EKF}
+\end{equation}
+
+La variable $w_{k-1}$ représente ici l'incertitude pendant la transition de $k-1$ à $k$.
+
+L'objectif est d'estimer l'état (inconnu) du système au cours du temps à partir de l'évolution du vecteur d'observation $z$ connu, dépendant de l'état du système selon l'équation \ref{eq:def:observation_ekf}, où $h$ est la fonction d'observation.
+
+\begin{equation}
+    z_k = h(\hat{x_k}) + v_k
+    \label{eq:def:observation_ekf}
+\end{equation}
+
+$v_k$ est le bruit de mesure à l'instant $k$.
+
+\subsection{Différence entre EKF et filtre \texorpdfstring{$H_\infty$}{H∞}}
+
+Les filtres EKF et $H_\infty$ permettent d'estimer l'état du système avec différentes hypothèses et différents objectifs. L'EKF considère les bruits comme gaussiens et connus. Le filtre est optimal localement au sens de la norme $L^2$, et minimise l'espérance de l'erreur de l'estimation de l'état : $\mathbb{E}[||\hat x - x||^2]$.
+
+Le filtre $H_\infty$ est quant à lui optimal au sens de la norme $L^\infty$ dans un voisinage de l'état. Il ne suppose pas de distribution du bruit et minimise l'erreur $||\hat{x} - x||^2$ dans le pire cas. Il garantit localement une maximisation de l'erreur au travers de l'équation \ref{eq:borne_erreur_Hinf}, avec $\gamma$ le niveau de performance souhaité.
+
+\begin{equation}
+    \sum_{k=0}^N ||\hat{x}_k - x_k||^2 \leq \gamma^2 \sum_{k=0}^N \left( ||w_k||^2 + ||v_k||^2 \right)
+    \label{eq:borne_erreur_Hinf}
+\end{equation}
+
+La différence de conception entre ces deux filtres rend le filtre $H_\infty$ plus robuste, mais également plus lent que l'EKF.
+
+\subsection{Implémentation des filtres}
+
+Le filtre de Kalman étendu et le filtre $H_\infty$ consistent en deux étapes : la prédiction et la mise à jour. En partant d'un état initial et d'une matrice de covariance de l'erreur de l'état $P_{k|k}$ connus, l'étape de prédiction est définie par les équations \ref{eq:def:EKF_pred1} et \ref{eq:def:EKF_pred2}.
+
+\begin{align}
+    \hat{x}_{k+1|k} & = f(\hat{x}_{k|k}, u_k) \label{eq:def:EKF_pred1} \\
+    P_{k+1|k}       & = F_k P_{k|k} F_k^T + Q \label{eq:def:EKF_pred2}
+\end{align}
+
+avec la matrice de covariance du bruit d'évolution $Q$ et la matrice jacobienne $F_k$ :
+
+\begin{equation}
+    F_k = \frac{\partial f(\hat{x}_{k|k}, u_k)}{\partial \hat{x}_{k|k}} \label{eq:def:EKF_F}
+\end{equation}
+
+Une fois la prédiction effectuée, l'étape de mise à jour est réalisée à l'aide des équations \ref{eq:def:EKF_maj1} et \ref{eq:def:EKF_maj2}, ainsi qu'avec la mise à jour de la matrice $P$.
+
+\begin{align}
+    K_{k+1}           & = P_{k+1|k} H_{k+1}^T \left( H_{k+1} P_{k+1|k} H_{k+1}^T + R \right)^{-1} \label{eq:def:EKF_maj1}         \\
+    \hat{x}_{k+1|k+1} & = \hat{x}_{k+1|k} + K_{k+1} \left(z_{k+1} - h\left(\hat{x}_{k+1|k}\right) \right) \label{eq:def:EKF_maj2}
+\end{align}
+
+La différence d'implémentation de l'EKF et du filtre $H_\infty$ tient dans la mise à jour de la matrice $P$. Ces mises à jour sont respectivement définies par les équations \ref{eq:def:maj_P_ekf} et \ref{eq:def:maj_P_Hinf}.
+
+\begin{align}
+    P_{k+1|k+1}^{\mathsf{EKF}} = & \left( I - K_{k+1} H_{k+1} \right) P_{k+1|k} \left( I - K_{k+1} H_{k+1} \right)^T + K_{k+1} R K_{k+1}^T \label{eq:def:maj_P_ekf} \\
+    P_{k+1|k+1}^{H_\infty}   =   & \left( I - K_{k+1} H_{k+1} \right) P_{k+1|k} \left( I - K_{k+1} H_{k+1} \right)^T + K_{k+1} R K_{k+1}^T  \nonumber               \\
+                                 & + \frac{1}{\gamma^2} P_{k+1|k} \label{eq:def:maj_P_Hinf}
+\end{align}
+
+Le terme $(1/\gamma) P_{k+1|k}$ augmente la valeur de la matrice $P$ et rend le filtre plus conservatif que lors de la mise à jour dans l'EKF. La matrice $R$ est la matrice de covariance du bruit de mesure, la matrice $H_{k+1}$ est la jacobienne de la fonction d'observation, définie par l'équation \ref{eq:def:EKF_H} et $\gamma$ est une borne sur le gain d'énergie de l'estimation, définie par le critère de l'équation \ref{eq:borne_erreur_Hinf}. La matrice $K_{k+1}$ est appelée la matrice de gain.
+
+\begin{equation}
+    H_{k+1}                            = \frac{\partial h(\hat{x}_{k+1|k})}{\partial \hat{x}_{k+1|k}} \label{eq:def:EKF_H}
+\end{equation}
+
+\section{Système considéré et séparation en sous-systèmes}
+\label{sec:systeme_avion_ekf_Hinf}
+
+Afin de représenter le comportement complet de l'avion, les variables suivantes sont sélectionnées pour définir l'état et la commande :
+
+\begin{align}
+    \hat x & = \left[u_b \quad v_b \quad w_b \quad V \quad \alpha \quad \beta \quad p \quad q \quad r \quad \phi \quad \theta \quad \psi \quad \boldsymbol{\Phi} \right]^T \\ \label{eq:def:EKF_etat}
+    u      & = \left[
+        dE \quad dA \quad dR \quad dS \quad dT
+        \right]^{T}
+\end{align}
+
+Dans le vecteur d'état, le déplacement du centre de gravité de l'avion est représenté sous deux formes équivalentes : $(u_b,\ v_b,\ w_b)$ et $(V,\ \alpha,\ \beta)$. Cette redondance permet d'améliorer la robustesse du modèle. L'attitude de l'avion est représentée par les angles $(\phi, \theta, \psi)$ et vitesses angulaires par les variables $(p, q, r)$ présentées dans le chapitre \ref{chap:generation_donnees}. Les variables composant le vecteur de commande sont respectivement les commandes de gouverne de profondeur ($dE$), d'aileron ($dA$), de gouverne de direction ($dR$), de stabilisateur ($dS$) et la commande de gaz ($dT$). Les coefficients aérodynamiques sont définis par les équations suivantes :
+
+\begin{align}
+    C_z & = C_{z0} + C_{z \alpha} \alpha \label{eq:EKF_Cz}                                                  \\
+    C_x & = C_{x 0} + \kappa C_z^2         \label{eq:EKF_Cx}                                                \\
+    C_X & = -C_x \cos(\alpha) + C_z \sin(\alpha)     \label{eq:EKF_CX}                                      \\
+    C_Z & = -C_x \sin(\alpha) - C_z \cos(\alpha) \label{eq:EKF_CZ}                                          \\
+    C_Y & = C_{Y\beta} \cdot \beta + C_{YdR} \cdot dR \label{eq:EKF_Cy}                                     \\
+    C_l & = C_{l\beta} \cdot \beta + C_{ldR} \cdot dR + C_{lp} \cdot p + C_{ldA} \cdot dA \label{eq:EKF_Cl} \\
+    C_m & = C_{m\alpha} \cdot \alpha + C_{mdS} \cdot dS \label{eq:EKF_Cm}                                   \\
+    C_n & = C_{n\beta} \cdot \beta + C_{ndR} \cdot dR \label{eq:EKF_Cn}
+\end{align}
+
+$C_z$ et $C_x$ sont respectivement les coefficients de portance et de traînée, $C_X$, $C_Y$ et $C_Z$ sont les coefficients aérodynamiques exprimés dans le repère avion, et $C_l$, $C_m$ et $C_n$ les coefficients en roulis tangage et lacet. La variable $\boldsymbol{\Phi}$, définie par l'équation \ref{eq:EKF_param_inconnus}, permet d'inclure l'ensemble des paramètres aérodynamiques dans l'état du système.
+
+\begin{eqnarray}
+    \boldsymbol{\Phi} &=& [C_{z 0} \quad C_{z \alpha} \quad C_{x 0} \quad \kappa \quad C_{Y \beta} \quad C_{Y dR} \quad C_{l\beta} \quad C_{ldR} \quad \dots\nonumber \\
+    &&C_{lp} \quad C_{ldA} \quad C_{m\alpha} \quad C_{mdS}  \quad C_{n\beta} \quad C_{ndR}]^T
+    \label{eq:EKF_param_inconnus}
+\end{eqnarray}
+
+Cette modélisation de coefficients aérodynamiques est une simplification du modèle de Stengel et al. \cite{stengel2015mathematical}, ne prenant en compte que les contributions les plus importantes. Certains phénomènes ne sont pas modélisés par le modèle. Par exemple, le coefficient de moment en lacet, $C_n$, peut être influencé par la position des ailerons sous l'effet du phénomène de "lacet inverse" \cite{weick1932wind}. Seuls les termes les plus influents sur les coefficients aérodynamiques ont été gardés afin de limiter le nombre de termes à estimer. De plus, ces équations font l'hypothèse de vol avec de petits angles de dérapage, pour lesquels les forces latérales sont décorrélées des forces longitudinales et verticales et le coefficient aérodynamique de force latérale a la même valeur qu'il soit exprimé dans le repère aérodynamique ou dans le repère avion.
+
+Les coefficients aérodynamiques sont utilisés par les équations de la dynamique de l'avion, définie par les équations \ref{eq:EKF_xdot}-\ref{eq:EKF_psidot} \cite{stengel2005flight}.
+
+\begin{align}
+    \dot{x}      & =u_b\cos\psi\cos\theta+v_b(\cos\psi\sin\theta\sin\phi-\sin\psi\cos\phi)\nonumber \\
+                 & +w_b(\cos\psi\sin\theta\cos\phi+\sin\psi\sin\phi)\label{eq:EKF_xdot}             \\
+    \dot{y}      & =u_b\sin\psi\cos\theta+v_b(\sin\psi\sin\theta\sin\phi+\cos\psi\cos\phi)\nonumber \\
+                 & +w_b(\sin\psi\sin\theta\cos\phi-\cos\psi\sin\phi)\label{eq:EKF_ydot}             \\
+    \dot{z}      & =-(u_b\sin\theta-v_b\cos\theta\sin\phi-w_b\cos\theta\cos\phi)\label{eq:EKF_zdot} \\
+    \dot{u_b}    & = \frac{\bar{q}SC_X +\mathcal T}{m} -g\sin\theta + rv_b-qw_b\label{eq:EKF_udot}  \\
+    \dot{v_b}    & = \frac{\bar{q}SC_Y}{m} +g \cos\theta \sin\phi + pw_b-ru_b\label{eq:EKF_vdot}    \\
+    \dot{w_b}    & = \frac{\bar{q}SC_Z}{m} +g  \cos\theta \cos\phi + qu_b-pv_b\label{eq:EKF_wdot}   \\
+    \dot{p}      & = (C_1p+C_2r)q+\bar{q}Sb(C_3C_l+C_4C_n)\label{eq:EKF_pdot}                       \\
+    \dot{q}      & = C_5pr+C_6\bar{q}S\bar{c}C_m+C_7(p^2-r^2)\label{eq:EKF_qdot}                    \\
+    \dot{r}      & = (C_8p-C_1r)q+\bar{q}Sb(C_4C_l+C_9C_n)\label{eq:EKF_rdot}                       \\
+    \dot{\phi}   & = p +\tan\theta (q\sin\phi +r\cos \phi)\label{eq:EKF_phidot}                     \\
+    \dot{\theta} & = q\cos\phi - r\sin\phi\label{eq:EKF_thetadot}                                   \\
+    \dot{\psi}   & = \frac{q\sin\phi + r\cos\phi}{\cos\theta}\label{eq:EKF_psidot}
+\end{align}
+
+Les variables $C_1$ à $C_9$ sont des variables liées aux moments d'inertie de l'avion, leurs expressions sont précisées en annexe \ref{annexe:details_variables_inertie}.
+
+La dynamique du vol peut également être décrite en utilisant la norme de la vitesse de l'avion par rapport à l'air et les angles d'incidence et de dérapage plutôt que les composantes de la vitesse de l'avion par rapport à l'air dans le repère avion. La dynamique de ces variables est alors décrite par les équations suivantes \cite{stengel2005flight} :
+
+\begin{align}
+    \dot{V}      & = -\frac{\bar{q}S}{m} C_x + \frac{\mathcal T}{m} \cos \alpha \cos \beta + g ( \cos \phi \cos \theta \sin \alpha \cos \beta \nonumber            \\
+                 & + \sin \phi \cos \theta \sin \beta- \sin \theta \cos \alpha \cos \beta)\label{eq:EKF_Vdot}                                                      \\
+    \dot{\alpha} & = -\frac{\bar{q}S}{mV \cos \beta} C_z + q - \tan \beta (p \cos \alpha + r \sin \alpha) - \frac{\mathcal T \sin \alpha}{mV \cos \beta} \nonumber \\
+                 & + \frac{g}{V \cos \beta} (\cos \phi \cos \theta \cos \alpha + \sin \theta \sin \alpha)\label{eq:EKF_alphadot}                                   \\
+    \dot{\beta}  & = \frac{\bar{q}S}{mV} C_Y + p \sin\alpha - r \cos\alpha + \frac{g}{V} \cos\beta \sin\phi \cos\theta\nonumber                                    \\
+                 & + \frac{\sin\beta}{V} ( g \cos\alpha \sin\theta - g \sin\alpha \cos\phi \cos\theta + \frac{\mathcal T \cos\alpha}{m})\label{eq:EKF_betadot}
+\end{align}
+
+Cette formulation est équivalente aux équations \ref{eq:EKF_udot}, \ref{eq:EKF_vdot} et \ref{eq:EKF_wdot}. L'utilisation de formulations redondantes permet d'améliorer l'observabilité de l'état et améliore l'identification de paramètres \cite{rhudy2012fusion}. Les deux formulations sont donc utilisées afin d'améliorer l'observabilité sur les coefficients de portance et de traînée.
+
+Dans l'aviation commerciale et d'affaire, les systèmes de donnée avionique comportent généralement des mesures inertielles et des données de position et vitesse issues de système de navigation par satellite. Parmi ces données, la vitesse par rapport au sol, notée $(\dot x, \dot y, \dot z)$, et les facteurs de charge, notés $(J_x, J_y, J_z)$, sont liés à l'état du système par les équations \ref{eq:EKF_xdotab}-\ref{eq:EKF_Jz}.
+
+\begin{align}
+    \dot x & =V\cos\alpha\cos\beta\cos\psi\cos\theta+V\sin\beta\cdot(\cos\psi\sin\theta\sin\phi-\sin\psi\cos\phi)\nonumber \\
+           & +V\sin\alpha\cos\beta\cdot(\cos\psi\sin\theta\cos\phi+\sin\psi\sin\phi)\label{eq:EKF_xdotab}                  \\
+    \dot y & =V\cos\alpha\cos\beta\sin\psi\cos\theta+V\sin\beta\cdot(\sin\psi\sin\theta\sin\phi+\cos\psi\cos\phi)\nonumber \\
+           & +V\sin\alpha\cos\beta\cdot(\sin\psi\sin\theta\cos\phi-\cos\psi\sin\phi)\label{eq:EKF_ydotab}                  \\
+    \dot z & =-V\cos\alpha\cos\beta\sin\theta+V\sin\beta\cos\theta\sin\phi\nonumber                                        \\
+           & +V\sin\alpha\cos\beta\cos\theta\cos\phi
+    \label{eq:EKF_zdotab}                                                                                                  \\
+    J_x    & = \frac{1}{m g}\cdot(\bar{q}SC_X+T)\label{eq:EKF_Jx}                                                          \\
+    J_y    & = \frac{1}{m g}\cdot(\bar{q}SC_Y)\label{eq:EKF_Jy}                                                            \\
+    J_z    & = \frac{1}{m g}\cdot(\bar{q}SC_Z)\label{eq:EKF_Jz}
+\end{align}
+
+L'état de l'avion considéré par les équations \ref{eq:def:EKF_etat} et \ref{eq:EKF_param_inconnus} comporte 26 variables. Ce grand nombre de variables rend les filtres de Kalman et $H_\infty$ très sensibles (676 éléments dans la matrice de covariance) et créent des dépendances entre les variables, ce qui rend les filtres très difficiles à régler.
+
+L'originalité de l'approche proposée consiste en une séparation du système en quatre sous-systèmes, afin de réduire le nombre de variables de l'état de chacun des sous systèmes. Les variables d'état sont regroupées selon le type de mouvement (translation ou rotation) et les axes concernés. Les sous-systèmes considérés sont les suivants :
+
+\begin{itemize}
+    \item Sous-système longitudinal et vertical : ce sous système décrit les dynamiques longitudinales et verticales au travers de la vitesse de l'avion par rapport au sol et des paramètres impactant les coefficients de traînée et de portance. La vitesse air et l'angle d'incidence sont ajoutés pour faciliter l'observation des composantes de la portance et de la traînée. Les vecteurs d'état, de contrôle et d'observation sont les suivants :
+          \begin{eqnarray}
+              \hat x &=&
+              \left[
+                  u_b \quad w_b \quad V \quad \alpha \quad C_{z0} \quad C_{z\alpha} \quad C_{x0} \quad \kappa
+                  \right]^{T} \nonumber\\
+              u &=& dT \nonumber\\
+              z &=&
+              \left[
+                  \dot{x} \quad \dot{y} \quad \dot{z} \quad u_a \quad v_a \quad w_a \quad V \quad \alpha \quad J_x \quad J_z
+                  \right]^{T} \nonumber
+          \end{eqnarray}
+          La dynamique du sous-système et la fonction d'observation sont définies par les équations \ref{eq:EKF_Cz}-\ref{eq:EKF_CZ}, \ref{eq:EKF_xdot}-\ref{eq:EKF_udot}, \ref{eq:EKF_wdot}, \ref{eq:EKF_Vdot}, \ref{eq:EKF_alphadot}, \ref{eq:EKF_xdotab}-\ref{eq:EKF_Jx} et \ref{eq:EKF_Jz}.
+
+    \item Sous-système latéral : composé des variables exprimant le mouvement et les forces aérodynamiques dans la direction latérale de l'avion. Les vecteurs d'état, de contrôle et d'observation sont les suivants :
+          \begin{eqnarray}
+              \hat x &=&
+              \left[
+                  v_b \quad \beta \quad C_{Y\beta} \quad C_{YdR}
+                  \right]^{T} \nonumber\\
+              u &=&
+              \left[
+                  dR \quad dT
+                  \right]^{T} \nonumber\\
+              z &=&
+              \left[
+                  \dot{x} \quad \dot{y} \quad \dot{z} \quad u_a \quad v_a \quad w_a \quad \beta \quad J_y
+                  \right]^{T} \nonumber
+          \end{eqnarray}
+          La dynamique du sous-système et la fonction d'observation sont définies par les équations \ref{eq:EKF_xdot}-\ref{eq:EKF_zdot}, \ref{eq:EKF_vdot} \ref{eq:EKF_betadot}-\ref{eq:EKF_zdotab} et \ref{eq:EKF_Jy}.
+
+    \item Sous-système en roulis et lacet : composé des variables exprimant le mouvement et les coefficients aérodynamiques en roulis et lacet. Les vecteurs d'état, de contrôle et d'observation sont les suivants :
+          \begin{eqnarray}
+              \hat x &=&
+              \left[
+                  p \quad r \quad \phi \quad \psi \quad C_{l\beta} \quad C_{ldR} \quad C_{lp} \quad C_{ldA} \quad C_{n\beta} \quad C_{ndR}
+                  \right]^{T} \nonumber\\
+              u &=&
+              \left[
+                  dR \quad dA
+                  \right]^{T} \nonumber\\
+              z &=&
+              \left[
+                  u_a \quad v_a \quad w_a \quad p \quad r \quad \phi \quad \psi \quad \dot{p} \quad \dot{r}
+                  \right]^{T} \nonumber
+          \end{eqnarray}
+          La dynamique de ce sous-système et la fonction d'observation sont définies par les équations \ref{eq:EKF_Cl}, \ref{eq:EKF_Cn}, \ref{eq:EKF_xdot}-\ref{eq:EKF_zdot}, \ref{eq:EKF_pdot}, \ref{eq:EKF_rdot}, \ref{eq:EKF_phidot} et \ref{eq:EKF_psidot}.
+
+    \item Sous-système en tangage : composé des variables exprimant le mouvement et le coefficient aérodynamique en tangage. Les vecteurs d'état, de contrôle et d'observation sont les suivants :
+          \begin{eqnarray}
+              \hat x &=&
+              \left[
+                  q \quad \theta \quad C_{m\alpha} \quad C_{mdS}
+                  \right]^{T} \nonumber\\
+              u &=&
+              \left[
+                  dE \quad dS
+                  \right]^{T} \nonumber\\
+              z &=&
+              \left[
+                  u_a \quad v_a \quad w_a \quad q \quad \theta \quad \dot{q}
+                  \right]^{T} \nonumber
+          \end{eqnarray}
+          La dynamique du sous-système et la fonction d'observation sont définies par les équations \ref{eq:EKF_Cm}, \ref{eq:EKF_xdot}-\ref{eq:EKF_zdot}, \ref{eq:EKF_qdot} et \ref{eq:EKF_thetadot}.
+\end{itemize}
+
+Les équations de la dynamique de l'avion nécessitent l'utilisation de la poussée. Dans le cadre de ces travaux, la relation entre la commande des gaz, les conditions de vol et la poussée est connue. Pour une application dans un cas réel, une modélisation de la poussée serait nécessaire. De même, une modélisation des moments d'inertie de l'avion en fonction de son chargement et de son carburant restant serait nécessaire pour les deux sous-systèmes liés à la dynamique en rotation (mais pas pour la détection de givrage). Une autre possibilité serait de considérer les moments d'inertie comme fixes malgré les variations de masse. Un test numérique pourrait permettre d'évaluer l'impact de cette hypothèse sur le comportement du filtre, bien que cela n'ait pas été exploré ici. L'ensemble des autres variables nécessaires au fonctionnement du modèle sont généralement disponibles dans les données d'instruments de bord en aviation commerciale, que ce soit par le système de référence inertielle (IRS, \textit{Inertial Reference System} : attitude, vitesses angulaires, accélérations) ou le système de données anémométriques (ADS : \textit{Air Data System} : vitesse air, angles aérodynamiques).
+
+Le givrage n'est pas modélisé intentionnellement, son influence peut être observée par l'estimation des paramètres de l'avion définissant les coefficients de traînée et de portance. Bien que ces paramètres soient tous estimés dans les sous-systèmes longitudinal et vertical, l'ensemble de l'avion est modélisé par les sous-systèmes afin de valider l'approche de séparation du système, qui pourrait également être appliquée pour la détection d'anomalies affectant des paramètres aérodynamiques différents.
+
+Le modèle IFIDEKF s'écarte légèrement du formalisme classique du filtre de Kalman et du filtre $H_\infty$. En effet, les fonctions d'observation des sous-systèmes ne dépendent pas seulement de l'état : elles intègrent d'autres variables, notamment l'attitude de l'avion, les angles aérodynamiques et les taux de rotation angulaire. Les variables nécessaires au calcul des fonctions d'estimation n'apparaissant pas dans le sous-système considéré sont utilisées directement, sans intégration dans l'état du système. Cette approche, adoptée aussi par \cite{chowdhary2010aerodynamic} et al., permet de ne pas augmenter la taille des états des sous-systèmes en y incluant de trop nombreuses variables. Les variables ainsi ajoutées sont considérées comme déterministes, car mesurées de manière précise et redondante sur les avions commerciaux. Le calcul de la matrice $H$ n'est pas impacté par cette modification.
+
+\section{Résultats}
+\label{sec:resultats_ekf_Hinf}
+
+Cette section présente les performances du modèle IFIDEKF concernant l'identification des paramètres de l'avion, ainsi que pour la détection de givrage. Les données utilisées pour l'obtention de ces résultats sont les données présentées dans le chapitre \ref{chap:generation_donnees}. Seules les périodes de vol train d'atterrissage et volets rentrés sont prises en compte, car il est difficile de trouver des valeurs pour les matrices $Q$ et $R$ fonctionnant dans l'ensemble des configurations. Les données utilisées comportent des turbulences et du givrage bien que seul le givrage soit recherché par cette méthode, afin de pouvoir évaluer la robustesse de la méthode de détection.
+
+\subsection{\texorpdfstring{Estimation de l'état et identification des\\paramètres aérodynamiques}{Estimation de l'état et identification des paramètres aérodynamiques}}
+
+Les positions angulaires, vitesses angulaires, angles aérodynamiques et la vitesse air sont à la fois dans les états des filtres et dans les observations. Cela rend leur estimation facile et précise par les filtres. Les vitesses de l'avion par rapport à l'air dans le repère avion ($u_b$, $v_b$ et $w_b$) sont également estimées précisément.
+
+Les paramètres aérodynamiques sont estimés de manière variable : la plupart d'entre eux sont estimés avec une erreur moyenne de moins de 10\%, mais les paramètres influençant le roulis présentent une plus grande erreur d'estimation. Les résultats sont présentés dans le tableau \ref{tab:perf_estimation_params_aero_ekf_hinf}.
+
+\begin{table}
+    \centering
+    \begin{tabular}{|c|c|c|}
+        \hline
+        \begin{tabular}{c}
+            Paramètre \\ estimé
+        \end{tabular} & MdAPE EKF (\%)            & MdAPE $H_\infty$ (\%)        \\ \hline
+        $C_{z0}$                   & \textcolor{orange}{8.74}  & \textcolor{orange}{9.39    } \\ \hline
+        $C_{z \alpha}$             & \textcolor{Green}{3.87}   & \textcolor{Green}{3.37}      \\ \hline
+        $C_{x0}$                   & \textcolor{Green}{0.40}   & \textcolor{Green}{0.37}      \\ \hline
+        $\kappa$                   & \textcolor{Green}{2.53}   & \textcolor{Green}{2.40}      \\ \hline
+        $C_{Y \beta}$              & \textcolor{Green}{0.68}   & \textcolor{Green}{0.47}      \\ \hline
+        $C_{Y dR}$                 & \textcolor{Green}{1.26}   & \textcolor{Green}{1.01}      \\ \hline
+        $C_{l \beta}$              & \textcolor{red}{27.37}    & \textcolor{red}{89.87}       \\ \hline
+        $C_{l dR}$                 & \textcolor{red}{18.32}    & \textcolor{red}{60.20}       \\ \hline
+        $C_{l p}$                  & \textcolor{orange}{12.55} & \textcolor{orange}{10.17}    \\ \hline
+        $C_{l dA}$                 & \textcolor{Green}{4.78}   & \textcolor{Green}{5.84}      \\ \hline
+        $C_{n \beta}$              & \textcolor{Green}{3.82}   & \textcolor{red}{858.98}      \\ \hline
+        $C_{n dR}$                 & \textcolor{Green}{1.75}   & \textcolor{red}{127.35}      \\ \hline
+        $C_{m \alpha}$             & \textcolor{orange}{8.37}  & \textcolor{orange}{8.37}     \\ \hline
+        $C_{m dS}$                 & \textcolor{orange}{7.98}  & \textcolor{orange}{7.97}     \\ \hline
+    \end{tabular}
+    \caption{Performance d'estimation des paramètres aérodynamiques à l'aide des filtres de Kalman étendus et des filtres $H_\infty$. Les valeurs en vert indiquent un suivi précis du paramètre, en orange un suivi approximatif, et en rouge une convergence vers une valeur incorrecte}
+    \label{tab:perf_estimation_params_aero_ekf_hinf}
+\end{table}
+
+Les paramètres liés à la traînée, à la portance et à la force latérale ($C_{z0}$, $C_{z \alpha}$, $C_{x0}$, $\kappa$, $C_{Y \beta}$ et $C_{Y dR}$) sont correctement estimés, avec des erreurs d'estimation de quelques pourcents pour la plupart des paramètres, et moins de 10\% d'erreur pour $C_{z0}$. Un exemple d'estimation de ces paramètres avec l'EKF est présenté en figure \ref{fig:estimation_params_givrage_EKF}. L'impact du givrage sur $C_{z0}$ et $C_{z \alpha}$ est faible, et est noyé dans l'erreur d'estimation par l'EKF. En revanche, le givrage impacte plus fortement $C_{x 0}$ et $\kappa$, et les épisodes de givrage sont clairement identifiables avec l'estimation de ces variables.
+
+\begin{figure}
+    \centering
+    \includesvg[width=\textwidth]{src/chapitre 5/illustrations/estimation_params_givrage.svg}
+    \caption{Exemple d'estimation des paramètres aérodynamiques définissant la traînée et la portance à l'aide du filtre de Kalman étendu.}
+    \label{fig:estimation_params_givrage_EKF}
+\end{figure}
+
+L'estimation des paramètres liés aux coefficients aérodynamique en rotation offre des résultats plus mitigés. Les paramètres liés aux moments en tangage sont estimés de manière équivalente à l'aide du filtre de Kalman étendu et du filtre $H_\infty$, avec une erreur aux alentours de 8\%. Le filtre $H_\infty$ ne permet cependant pas d'estimer les paramètres liés au roulis et au lacet : certains convergent vers des valeurs erronées et présentent une erreur de plus de 800\%. L'estimation par le filtre de Kalman étendu fonctionne mieux pour ces paramètres, bien qu'une erreur importante reste présente : jusqu'à 27\% pour l'estimation de $C_{L \beta}$. Ces difficultés rencontrées pour l'estimation des paramètres impactant le roulis pourraient s'expliquer par le nombre élevé de paramètres estimés simultanément. Le coefficient aérodynamique en roulis est ici modélisé comme étant la somme de quatre effets différents, alors que les autres coefficients aérodynamiques sont modélisés par un nombre plus faible de phénomènes. Un exemple d'estimation des paramètres aérodynamiques liés au roulis à l'aide de l'EKF est présenté en figure \ref{fig:estimation_params_roulis_EKF}.
+
+\begin{figure}
+    \centering
+    \includesvg[width=\textwidth]{src/chapitre 5/illustrations/estimation_params_en roulis.svg}
+    \caption{Exemple d'estimation des paramètres aérodynamiques liés au moment en roulis à l'aide du filtre de Kalman étendu.}
+    \label{fig:estimation_params_roulis_EKF}
+\end{figure}
+
+La mauvaise performance du filtre $H_\infty$ dans l'estimation des paramètres liés au roulis et au lacet est surprenante, ce filtre étant normalement plus robuste que le filtre de Kalman étendu. Des résultats similaires sont obtenus en faisant varier le paramètre $\gamma$. Des investigations supplémentaires seraient nécessaires pour pouvoir complètement expliquer ces observations.
+
+\subsection{Détection du givrage à l'aide de l'estimation des paramètres aérodynamiques}
+
+Comme présenté dans le chapitre \ref{chap:generation_donnees}, les paramètres aérodynamiques impactés par le givrage sont ceux liés à la portance et à la traînée. Parmi ceux-là, le facteur de traînée induite $\kappa$ présente l'avantage d'être estimé précisément par le filtre, qu'il s'agisse d'un EKF ou d'un filtre $H_\infty$, et de ne pas évoluer avec le nombre de Mach. La méthode utilisée afin de détecter le givrage consiste à surveiller l'évolution de l'estimation de $\kappa$. Lorsque celui-ci dépasse un seuil prédéfini, le givrage est détecté. Le choix du seuil impacte les performances de la détection de givrage : un seuil faible permet de détecter le givrage plus rapidement, mais génère un plus grand nombre de faux positifs. La figure \ref{fig:compilation_kappa_ekf_givrage} présente l'évolution de l'estimation de $\kappa$ lors de l'apparition du givrage sur l'ensemble des vols. Bien qu'ayant un léger retard par rapport à la valeur réelle, l'estimation de $\kappa$ par le filtre EKF est fidèle à la réalité. L'estimation de $\kappa$ à l'aide du filtre $H_\infty$ n'est pas montrée ici, mais les résultats obtenus sont similaires.
+
+\begin{figure}
+    \centering
+    \includesvg[width=\textwidth]{src/chapitre 5/illustrations/compilation_kappa_givrage.svg}
+    \caption{Évolution de $\kappa$ et de son estimation par EKF aux cours des épisodes de givrage de l'ensemble des vols.}
+    \label{fig:compilation_kappa_ekf_givrage}
+\end{figure}
+
+La précision obtenue en fonction du rappel est présentée en figure \ref{fig:P-R_ekf}. La performance obtenue avec l'EKF est légèrement meilleure qu'avec le filtre $H_\infty$ quel que soit le compromis choisi entre précision et rappel. L'aire sous la courbe précision-rappel est de 0.957 pour l'EKF et de 0.942 pour le filtre $H_\infty$. Les performances obtenues avec le modèle HFDAD sont présentées pour comparaison. Les modèles par EKF et par filtre $H_\infty$ sont tous deux meilleurs que le modèle HFDAD, pour lequel l'aire sous la courbe précision-rappel n'est que de 0.924\footnote{Afin de rendre les modèles comparables, les données utilisées pour le modèle HFDAD sont les mêmes que pour la méthode présentée dans ce chapitre et ne prennent pas en compte les périodes avec train d'atterrissage ou volets sortis. La valeur est donc légèrement différente de celle présentée dans le chapitre \ref{chap:hybrid_model}.}. Les performances pour un rappel supérieur à 90\% sont cependant légèrement meilleures pour le modèle HFDAD.
+
+\begin{figure}
+    \centering
+    \includesvg[width=.7\textwidth]{src/chapitre 5/illustrations/courbe_pr.svg}
+    \caption{Courbe Précision-Rappel de la détection du givrage selon que le filtre soit un EKF ou un filtre $H_\infty$}
+    \label{fig:P-R_ekf}
+\end{figure}
+
+\subsection{Durée nécessaire à la détection du givrage}
+
+Une détection précoce du givrage est importante en aviation afin de permettre au pilote d'agir rapidement. L'estimation des paramètres aérodynamiques ayant un léger retard par rapport à l'évolution réelle de ces coefficients, il est important de mesurer les durées que met le modèle IFIDEKF pour détecter les épisodes de givrage. La figure \ref{fig:duree_detection_givrage_ekf_fct_TP} présente les durées de détection de givrage médianes selon le taux de faux positifs permis. Les intervalles représentent les premier et neuvième déciles des temps de détection du givrage. L'utilisation d'EKF plutôt que de filtre $H_\infty$ permet d'obtenir de meilleurs résultats, tout particulièrement lorsque l'on cherche à détecter le givrage avec un faible taux de faux positifs. Pour un taux de faux positifs permis de 0.1\%, l'utilisation de l'EKF permet une détection en 28 secondes contre plus d'une minute pour le filtre $H_\infty$.
+
+
+\begin{figure}
+    \centering
+    \includesvg[width=\textwidth]{src/chapitre 5/illustrations/duree_detection_en_fct_du_taux_FP.svg}
+    \caption{Durée avant la détection du givrage selon le taux de faux positifs toléré}
+    \label{fig:duree_detection_givrage_ekf_fct_TP}
+\end{figure}
+
+Ces résultats contrastent avec ceux de Melody et al. \cite{melody2000parameter}. Leur méthode consiste à identifier à l'aide de manœuvres le paramètre $C_{m \alpha}$ afin de détecter le givrage. Leur modélisation est réalisée selon la dynamique en tangage de l'avion uniquement, et $C_{m \alpha}$ est impacté par le givrage dans leur simulation. Ils identifient les coefficients liés au tangage à l'aide d'un EKF et d'un filtre $H_\infty$. L'EKF ne leur permet pas d'obtenir de résultats concluants, l'estimation étant trop bruitée. Le filtre $H_\infty$ en revanche, leur permet d'identifier $C_{m \alpha}$ assez précisément pour détecter le givrage. Bien que seuls les effets du givrage sur le tangage soient étudiés dans ces travaux, une comparaison avec le modèle IFIDEKF est pertinente, car les méthodes d'identification sont les mêmes. Le filtre $H_\infty$ est plus performant dans leur cas alors que les résultats obtenus ici sont meilleurs pour l'EKF. Une explication possible serait un mauvais choix des matrices $P$, $Q$ et $R$ pour l'EKF utilisé par Melody et al. ou dans le filtre $H_\infty$ de la méthode proposée ici, les deux filtres étant sensibles à ces matrices. La différence de résultats pourrait également être due au fait que la détection du givrage soit réalisée à l'aide de $\kappa$ plutôt que $C_{m \alpha}$.
+
+Dans la suite des travaux de Melody et al., une détection d'un givrage progressif par la même méthode est présentée dans un second article \cite{melody2001h}. Seul le filtre $H_\infty$ est alors utilisé. Le givrage est détecté en $29.9s$ à l'aide de leur méthode, ce qui correspond environ aux performances obtenues dans ce chapitre pour un taux de faux positifs de 0.1\%. Ces résultats sont obtenus sur des simulations de vol stabilisé à point de vol constant, une étude de la robustesse de leur méthode pourrait donc être pertinente.
+
+La méthode de détection de givrage développée par Aykan et al. \cite{aykan2005aircraft} utilise également l'EKF. Ce n'est cette fois-ci pas un paramètre aérodynamique qui est suivi pour détecter le givrage, mais la covariance de l'innovation (défini par l'équation \ref{eq:def:EKF_maj1}) normalisée. Le givrage est détecté lorsque celle-ci dépasse un seuil défini par un critère statistique. Dans leurs simulations, les auteurs détectent le givrage 2 à 4 minutes après son apparition. L'évaluation de la précision du modèle, notamment en termes de faux positifs, n'est pas réalisée par les auteurs.
+
+\section{Conclusion}
+
+Ce chapitre présente un modèle d'estimation de paramètres aérodynamiques et de détection de givrage à l'aide de filtres de Kalman étendu et de filtres $H_\infty$. Les équations de la dynamique du vol sont divisées en quatre sous-ensembles, permettant de former quatre sous-systèmes représentant l'ensemble de la dynamique d'un avion. L'état de l'avion est alors estimé, à l'aide de filtres de Kalman étendus ou de filtres $H_\infty$. La séparation de la dynamique de l'avion en sous-systèmes permet de limiter le nombre de variables de chacun des sous-systèmes et de faciliter le réglage des filtres. Les principaux paramètres aérodynamiques permettant de définir les coefficients aérodynamiques sont inclus dans l'état des filtres afin d'être estimés durant le suivi de la dynamique de l'avion. Le givrage impacte certains des paramètres estimés, ce qui peut alors indiquer sa présence. Ce modèle est appliqué sur des données simulées présentées dans le chapitre \ref{chap:generation_donnees} et obtient d'excellents résultats. La plupart des paramètres aérodynamiques sont estimés correctement. En particulier, les paramètres les plus impactés par le givrage sont estimés précisément et rapidement. Leur suivi permet de détecter le givrage avec de bonnes performances. Cela est particulièrement intéressant considérant la difficulté des méthodes de détection d'anomalies généralistes à détecter du givrage. Les performances obtenues sont légèrement meilleures que celles obtenues avec le modèle HFDAD. Sur les données utilisées, le givrage est détecté en moyenne en moins de 30 secondes avec un taux de faux positifs de 0.1\%. Les performances semblent remarquables en comparaison avec celles obtenues par d'autres méthodes couramment utilisées, toutefois, il est difficile d'en tirer une conclusion définitive dans la mesure où les évaluations ont été réalisées sur des jeux de données distincts. Parmi les données utilisées pour la détection de givrage avec le modèle IFIDEKF, seule la poussée n'est généralement pas mesurée par les systèmes de mesures des avions commerciaux. Une estimation de celle-ci devrait être utilisée pour appliquer ce modèle à un contexte opérationnel. Une étude de l'impact du modèle de poussée sur les performances de l'approche devrait alors être envisagée. Les autres variables utilisées sont quant à elles déjà mesurées par le système de référence inertielle ou le système de données anémométriques de l'avion. Cette méthode étant spécifique à la détection de givrage, une adaptation serait nécessaire pour détecter un autre type d'anomalies. Il serait par exemple possible de n'utiliser ce modèle que pour identifier les paramètres aérodynamiques, puis de détecter les anomalies dans ces paramètres à l'aide d'un second modèle.
+
+%\begin{itemize}
+%    \item Rappel des objectifs : détection du givrage uniquement
+%    \item Rappel du fonctionnement du modèle
+%    \item Résultats : bonne détection du givrage, comparaison avec les autres articles
+%    \item  Avantages du modèle : bonnes performances, marche mieux que le modèle hybride, marche mieux que les méthodes de détection d'anomalies classiques, pourrait être généralisé à des anomalies agissant sur d'autres axes
+%    \item Inconvénients : Détection du givrage uniquement et pas des anomalies en général, besoin de connaissances métier afin de choisir des variables pour détecter d'autres types d'anomalies, nécessite une modélisation de la poussée
+%    \item Perspectives : hybridation avec du deep learning : detection d'anomalies sur les paramètres aéro estimés pour détecter des anomalies d'autres types.
+%\end{itemize}

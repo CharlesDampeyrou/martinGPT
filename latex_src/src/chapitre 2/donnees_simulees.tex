@@ -1,0 +1,554 @@
+\mychapterpage{Mécanique du vol et génération de données synthétiques}{src/chapitre 2/abstract.tex}
+
+%\chapter{Mécanique du vol et génération de données synthétiques}
+\label{chap:generation_donnees}
+
+
+\section{Introduction}
+
+Le développement et l'évaluation de méthodes de détection d'anomalies nécessitent des données adaptées : celles-ci doivent être en quantité suffisante et d'une qualité adéquate. De nombreux travaux existent afin de détecter des anomalies en aviation \cite{de2020physics, chu2010detecting, gheorghe2013detection, alcalay2018estimation, simon2011detection, basora2019recent}. Il y a cependant un manque de données en source ouverte permettant de tester ces méthodes et d'en développer de nouvelles. Cela s'explique principalement par deux raisons. Premièrement, les constructeurs aéronautiques ne souhaitent pas risquer la confiance en leurs avions en communiquant sur des anomalies. Deuxièmement, les données avion permettent de remonter aux performances des avions alors que les constructeurs essaient souvent de les garder confidentielles. L'utilisation de données réelles requiert, de plus, une connaissance approfondie des conditions dans lesquelles ces données ont été enregistrées. L'annotation des anomalies est une étape nécessaire à l'évaluation des performances des méthodes de détection. Cependant, elle peut s'avérer chronophage et coûteuse dans le cas de données réelles, une expertise métier étant généralement nécessaire. Le choix a ici été porté sur l'utilisation de données synthétiques. Cela permet de maîtriser les phénomènes présents dans les données, en particulier les anomalies et leurs annotations. Ce chapitre s'organise en deux parties. La première partie présente des rappels concernant la mécanique du vol, et présente le formalisme utilisé ainsi que les hypothèses adoptées. La seconde partie de ce chapitre présente le simulateur développé afin de disposer de données de vol maîtrisées. Ce simulateur utilise un moteur de dynamique de vol permettant de modéliser fidèlement un avion réel. Un contrôleur permet de suivre des plans de vols authentiques, représentatifs de conditions de vol réels. Deux types d'anomalies sont ajoutés : des turbulences, conformes aux critères utilisés pour la certification des aéronefs, et du givrage, reproduisant des effets observés sur un avion réel.
+
+
+\section{Mécanique du vol}
+\label{sec:generation_donnees:dynamique_vol}
+
+\subsection{\texorpdfstring{Description du système considéré et des\\commandes}{Description du système considéré et des commandes}}
+
+Dans cette thèse, la configuration avion considérée est la configuration classique, avec une stabilisation en lacet et en tangage assurée respectivement par l'empennage vertical et l'empannage horizontal. Ces travaux peuvent être adaptés à d'autres configurations d'avion comme des avions à aile delta, à plan canard, à contrôle 2-axes, etc.
+
+On suppose que l'avion est contrôlé suivant ses trois axes à l'aide de différentes surfaces de contrôle, présentées figure \ref{fig:schema_surfaces_controle}. Le contrôle dans l'axe de roulis est réalisé à l'aide des ailerons et du déploiement asymétrique des spoilers (ou destructeurs de portance). Le contrôle en tangage est réalisé à l'aide du stabilisateur en tangage et de la gouverne de profondeur. Le contrôle en lacet est réalisé à l'aide de la gouverne de  direction. De plus, des dispositifs hypersustentateurs (becs et volets) peuvent être déployés afin d'augmenter la portance de l'avion lors des phases à basse vitesse.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 2/figures/schema_avion_croped.jpg}
+    \caption{Schéma des surfaces de contrôle sur un avion à configuration classique}
+    \label{fig:schema_surfaces_controle}
+\end{figure}
+
+Dans une première approche, l'avion peut être considéré comme indéformable.
+
+
+
+Il peut alors être décrit par six degrés de liberté : la position de son centre de gravité et son attitude (orientation angulaire). Il s'agit d'une description classique \cite{stengel2005flight,cook2012flight, hull2007fundamentals}, les conventions utilisées ici sont issues du livre d Robert F. Stengel \cite{stengel2005flight}.
+
+%Présentation de l'avion comme un solide indéformable, variables d'état de l'avion, schéma d'un avion, nom des surfaces de contrôle, préciser qu'on s'intéresse aux avions à configuration classique (par opposition aux avions à plan canard, au contrôle par ailevon, aux avions à contrôle 2 axes etc.)
+
+\subsection{Repères et angles}
+
+La position de l'avion et les forces qui s'y appliquent s'expriment de manière naturelle dans des repères différents, dont les relations définissent les angles aérodynamiques ainsi que l'attitude de l'avion.
+
+\subsubsection{Repères}
+
+\paragraph{Repère terrestre}
+
+Le repère terrestre, noté $(O_g x_0 y_0 z_0)$, est celui permettant de définir la position de l'avion dans l'espace et d'exprimer les effets de la pesanteur. Afin de simplifier les équations, la terre peut être considérée comme plate et l'intensité de la pesanteur comme étant un vecteur constant. Ces hypothèses restent valides pour des vols sur de petites distances. Ce repère est défini par :
+\begin{itemize}
+    \item l'origine $O_g$ est le centre de gravité de l'avion,
+    \item l'axe $O x_0$ orienté vers le nord,
+    \item l'axe $O y_0$ orienté vers l'est,
+    \item l'axe $O z_0$ orienté verticalement vers le bas.
+\end{itemize}
+
+\paragraph{Repère avion}
+
+Le repère avion, noté $(O_g x_b y_b z_b)$ ($b$ pour \textit{body}), est lié à l'appareil. Il permet de définir les forces de propulsion de l'avion ainsi que l'attitude de l'avion. Il est défini par :
+\begin{itemize}
+    \item l'origine $O_g$ est le centre de gravité de l'avion,
+    \item l'axe $O_g x_b$ est l'axe de roulis, dirigé vers l'avant de l'avion,
+    \item l'axe $O_g y_b$ est l'axe de tangage, perpendiculaire au plan de symétrie de l'avion et orienté vers la droite de l'avion,
+    \item l'axe $O_g z_b$ est l'axe de lacet, dirigé vers le bas de l'avion.
+\end{itemize}
+
+\paragraph{Repère aérodynamique}
+
+Le repère aérodynamique, noté $(O_g x_a y_a z_a)$ permet de décrire les forces et moments aérodynamiques. Il est défini par :
+\begin{itemize}
+    \item l'origine $O_g$ est le centre de gravité de l'avion,
+    \item l'axe $O_g x_a$ est dirigé dans la direction du vecteur vitesse de l'avion par rapport à l'air,
+    \item l'axe $O_g y_a$ est défini à l'aide des axes $O_g x_a$ et $O_g z_a$ afin d'obtenir un repère orthonormal positif,
+    \item l'axe $O_g z_a$ est perpendiculaire à l'axe $O_g x_a$, dans le plan de symétrie de l'appareil et orienté vers le bas.
+\end{itemize}
+
+Cette définition pose un problème pour $O_g y_a$ et $O_g z_a$ si le vecteur vitesse de l'avion par rapport à l'air est colinéaire avec $O_g z_b$, mais nous ne nous intéresserons pas à ce cas particulier.
+
+\subsubsection{Lien entre repère terrestre et repère avion}
+
+Le lien entre le repère terrestre et le repère avion est généralement réalisé à l'aide d'angles d'Euler de type ZYX. Le passage du repère $(O_g x_0 y_0 z_0)$ au repère $(O_g x_b y_b z_b)$ s'effectue à l'aide de trois rotations successives et définit les angles de cap, d'assiette et de gîte. Un schéma illustrant ces angles est présenté en figure \ref{fig:schema_angles_attitude}. La transformation du repère est effectuée par les rotations suivantes :
+\begin{itemize}
+    \item une rotation selon l'axe $O_g z_0$ définissant l'angle de cap, noté $\psi$. L'axe $O_g x_b$ est dans le plan $(O_g x_b z_b)$ du repère intermédiaire ainsi créé,
+    \item une rotation selon l'axe $y$ du repère obtenu avec la rotation précédente. Cette rotation définit l'angle d'assiette, noté $\theta$. Ce nouveau repère intermédiaire a son axe $x$ confondu avec $O_g x_b$,
+    \item une rotation selon l'axe $O_g x_b$ amenant les axes $y$ et $z$ du repère intermédiaire à coïncider avec les axes $O_g y_b$ et $O_g z_b$. Cette rotation définit l'angle de gîte, noté $\phi$.
+\end{itemize}
+
+L'ensemble de ces trois rotations peut être défini par la matrice de passage donnée par l'équation \ref{eq:mat_rot_repere_terrestre_vers_avion}.
+
+\begin{equation}
+    H_0^b = \left(\mathsf{Rot}_x\left(\phi\right) \mathsf{Rot}_y\left(\theta\right) \mathsf{Rot}_z\left(\psi\right) \right)^{-1}
+    \label{eq:mat_rot_repere_terrestre_vers_avion}
+\end{equation}
+
+% Matrice détaillée
+%& = \begin{bmatrix}
+%    \cos \theta \cos \psi                                                & \cos \theta \sin \psi                                                  & - \sin \theta         \\
+%    \left(- \cos \phi \sin \psi + \sin \phi \sin \theta \cos \psi\right) & \left( \cos \phi \cos \psi + \sin \phi \sin \theta \sin \psi \right)   & \sin \phi \cos \theta \\
+%    \left( \sin \phi \sin \psi + \cos \phi \sin \theta \cos \psi \right) & \left( - \sin \phi \cos \psi + \cos \phi \sin \theta \sin \psi \right) & \cos \phi \cos \theta
+%\end{bmatrix}
+
+Les projections de la vitesse angulaire de l'avion par rapport au sol sur les axes du repère terrestre (ainsi que les mouvements associés) sont quant à elles appelées roulis, tangage et lacet.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{src/chapitre 2/figures/schema_angles_attitude.pdf}
+    \caption{Passage du repère terrestre au repère avion et illustration des angles associés. Les repères intermédiaires sont notés $(\vec{x_{0b,1}}, \vec{y_{0b,1}},\vec{z_{0b,1}})$ et $(\vec{x_{0b,2}}, \vec{y_{0b,2}},\vec{z_{0b,2}})$. Les angles associés à ces rotations sont les angles de cap, d'assiette et de roulis. Les mouvements associés sont le lacet, le tangage et le roulis.}
+    \label{fig:schema_angles_attitude}
+\end{figure}
+
+\subsubsection{Lien entre repère avion et repère aérodynamique}
+
+Le passage du repère avion au repère aérodynamique se fait par l'application de deux rotations, définissant l'angle d'incidence et l'angle de dérapage. La figure \ref{fig:schema_angles_incidence_derapage} illustre ces angles. Les deux rotations sont définies de la manière suivante :
+\begin{itemize}
+    \item une rotation suivant l'axe $O_g z_b$. Cette rotation place $O_g x_a$ dans le plan $(O_g x z)$ du repère intermédiaire ainsi créé et définit l'angle de dérapage, noté $\beta$,
+    \item une rotation suivant l'axe $O_g y_a$ amenant l'axe $O_g x$ du repère intermédiaire à coïncider avec l'axe $O_g x_a$. Cette rotation définit l'angle d'incidence, noté $\alpha$.
+\end{itemize}
+
+Ces deux rotations définissent la matrice de passage de l'équation \ref{eq:mat_rot_repere_avion_vers_aero}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.7\textwidth]{src/chapitre 2/figures/schema_angles_incidence_derapage.pdf}
+    \caption{Passage du repère aérodynamique au repère avion et illustration des angles d'incidence et de dérapage. Le repère intermédiaire est noté $(\vec{x_{ab}}, \vec{y_{ab}},\vec{z_{ab}})$. Les angles sont exagérés pour faciliter la lecture.}
+    \label{fig:schema_angles_incidence_derapage}
+\end{figure}
+
+\begin{equation}
+    H_b^a = \left( \mathsf{Rot}_y\left(\alpha\right) \mathsf{Rot}_z\left(\beta\right) \right)^{-1}
+    \label{eq:mat_rot_repere_avion_vers_aero}
+\end{equation}
+
+% Matrice détaillée
+%& = \begin{bmatrix}
+%    \cos \alpha \cos \beta   & \sin \beta & - \sin \alpha \cos \beta \\
+%    - \cos \alpha \sin \beta & \cos \beta & \sin \alpha \sin \beta   \\
+%    \sin \alpha              & 0          & \cos \alpha
+%\end{bmatrix}
+
+\subsubsection{Lien entre repère aérodynamique et repère terrestre}
+
+Enfin, le passage du repère terrestre au repère aérodynamique permet de définir trois angles d'Euler que sont la route, la pente aérodynamique et la gîte aérodynamique. Il est réalisé par trois rotations successives :
+\begin{itemize}
+    \item une rotation suivant l'axe $O_g z_0$ plaçant $O_g x_a$ dans le plan $(O_g x z)$ du repère intermédiaire. Cette rotation définit l'angle de route noté $\mu$,
+    \item une rotation suivant l'axe $O_g y$ du repère intermédiaire, faisant coïncider l'axe $O_g x$ du nouveau repère avec $O_g x_a$. Cette rotation définit l'angle de pente aérodynamique, noté $\gamma$,
+    \item une rotation suivant l'axe $O_g x_a$ et faisant coïncider les axes $O_g y$ et $O_g z$ du repère intermédiaire avec les axes $O_g y_a$ et $O_g z_a$. Cette rotation définit l'angle de gîte aérodynamique, noté $\chi$.
+\end{itemize}
+
+Ces rotations définissent la matrice de passage donnée dans l'équation \ref{eq:mat_rot_repere_terrestre_vers_aero}.
+
+\begin{equation}
+    H_0^a = \left(\mathsf{Rot}_x\left(\mu\right) \mathsf{Rot}_y\left(\gamma\right) \mathsf{Rot}_z\left(\chi\right) \right)^{-1}
+    \label{eq:mat_rot_repere_terrestre_vers_aero}
+\end{equation}
+
+% Matrice détaillée
+%& = \begin{bmatrix}
+%    \cos \gamma \cos \chi                                              & \cos \gamma \sin \chi                                                & - \sin \gamma        \\
+%    \left(- \cos \mu \sin \chi + \sin \mu \sin \gamma \cos \chi\right) & \left( \cos \mu \cos \chi + \sin \mu \sin \gamma \sin \chi \right)   & \sin \mu \cos \gamma \\
+%    \left( \sin \mu \sin \chi + \cos \mu \sin \gamma \cos \chi \right) & \left( - \sin \mu \cos \chi + \cos \mu \sin \gamma \sin \chi \right) & \cos \mu \cos \gamma
+%\end{bmatrix}
+
+L'utilisation d'angles d'Euler pour la définition des changements de repères peut poser des problèmes en raison de singularités apparaissant lorsque le deuxième angle d'Euler aligne le premier et le troisième axe de rotation. Nous ne nous intéresserons pas ici à ces cas particuliers, qui n'apparaissent que lorsque l'avion est positionné à la verticale ou lorsque le vecteur vitesse de l'avion par rapport à l'air est vertical, ce qui ne devrait pas se produire pour un avion commercial effectuant une mission classique.
+
+\subsection{Forces et moments s'appliquant à l'avion}
+
+Trois types de forces s'appliquent à l'avion : son poids, la poussée de son ou ses moteurs et les forces aérodynamiques. Ces différentes forces sont définies dans cette section.
+
+\subsubsection{Poids}
+
+L'hypothèse est faite que le centre de gravité est placé dans le plan de symétrie de l'avion. On fait également l'hypothèse que le centre de gravité ne bouge pas lors du vol. Lors d'un vol, la masse de l'appareil diminue du fait de la consommation de carburant. Elle peut aussi varier en raison d'autres causes (ravitaillement en carburant, accrétion de glace en cas de givrage intense, largage, etc.) qui ne seront pas traités ici. Le poids est donné par l'équation \ref{eq:poids_avion}.
+
+\begin{equation}
+    \vec{P} = m g z_0
+    \label{eq:poids_avion}
+\end{equation}
+
+La masse de l'avion est notée $m$ et l'intensité de la pesanteur est $g$. Sa valeur est prise comme étant constante à $9.81m.s^{-1}$.
+
+\subsubsection{Poussée}
+
+Le ou les différents moteurs de l'avion génèrent une force de poussée vers l'avant. Une simplification consiste à considérer que les moteurs génèrent uniquement une force située dans le plan de symétrie de l'avion, décrite par l'équation \ref{eq:poussee_avion}. Cette hypothèse peut être mise à mal dans le cas d'avions monomoteur à hélice ou à hélices qui ne sont pas contrarotatives, générant ainsi un couple, ainsi que dans le cas où les différents moteurs n'auraient pas la même poussée. Dans ce cas, l'expression  devrait être adaptée pour intégrer un couple. La poussée est généralement notée $\vec{\mathcal{T}}$ (pour \textit{Thrust}).
+
+\begin{equation}
+    \vec{\mathcal{T}} = \mathcal{T} \cos \epsilon_{\mathcal{T}} x_b - \mathcal{T} \sin \epsilon_{\mathcal{T}} z_b
+    \label{eq:poussee_avion}
+\end{equation}
+
+L'angle $\epsilon_{\mathcal{T}}$ est l'angle de calage du moteur, souvent positif ou nul. $\mathcal{T}$ est la valeur de la poussée en Newton.
+
+\subsubsection{Forces aérodynamiques}
+
+Les forces aérodynamiques sont la résultante des forces de pression et de frottement fluide de l'air sur l'ensemble de l'avion. Elles peuvent être séparées en trois composantes : la trainée, la force latérale aérodynamique et la portance.
+
+La portance est la force permettant à l'avion de rester dans les airs. Elle est principalement générée par les ailes, mais aussi de manière marginale par le fuselage, lorsque l'incidence est positive. Elle dépend des conditions de vol ainsi que de la configuration de l'avion. Son expression est donnée par l'équation \ref{eq:def_portance}.
+
+\begin{equation}
+    \vec{F_{z, \mathsf{aero}}} = - \frac 1 2 \rho S V^2 C_z z_a
+    \label{eq:def_portance}
+\end{equation}
+
+La densité de l'air est notée $\rho$, en $kg.m^{-3}$. La variable $S$ représente la surface de portance considérée, généralement la surface des ailes, en $m^2$. La vitesse de l'avion par rapport à l'air est notée $V_{tas}$, en $m.s^{-1}$. "tas" signifie \textit{True Air Speed}, par opposition avec la vitesse de l'avion par rapport au sol et à des mesures de vitesse ne prenant pas en compte la variation de densité de l'air. Le terme $C_z$ est le coefficient de portance, sans dimension. Sa valeur varie selon la configuration de l'avion (principalement l'angle d'incidence, le nombre de Mach et le taux de tangage) et la configuration (position des volets, position des surfaces de contrôle, sortie des volets). Dans le cas de faibles incidences, le coefficient de portance varie de manière affine avec l'angle d'incidence (équation \ref{eq:relation_coef_portance_alpha}).
+
+\begin{equation}
+    C_z = C_{z0} + C_{z \alpha} \alpha \label{eq:relation_coef_portance_alpha}
+\end{equation}
+
+La trainée est une force qui s'oppose au mouvement de l'avion dans le flux d'air. Elle est due au frottement de l'avion dans l'air, ainsi qu'à la génération de portance (traînée induite). Elle dépend des conditions de vol, ainsi que de la configuration de l'avion. Sa formule est donnée par l'équation \ref{eq:def_trainee}.
+
+\begin{equation}
+    \vec{F_{x, \mathsf{aero}}} = - \frac 1 2 \rho S V_{tas}^2 C_x x_a
+    \label{eq:def_trainee}
+\end{equation}
+
+Le terme $C_x$ représente le coefficient de traînée, sans dimension. Il dépend des mêmes variables que le coefficient de portance. Le coefficient de traînée peut être mis en relation avec le coefficient de portance au travers de l'équation \ref{eq:relation_coef_trainee_portance}.
+
+\begin{equation}
+    C_x = C_{x 0} + \kappa C_z^2
+    \label{eq:relation_coef_trainee_portance}
+\end{equation}
+
+Le terme $C_{x 0}$ est le coefficient de traînée parasite. Le terme $\kappa$ est le facteur de traînée induite, regroupant les effets géométriques et aérodynamiques influençant la traînée due à la portance. $C_z$ est le coefficient de portance.
+
+La force latérale aérodynamique est une force présente en cas d'asymétrie du vol. Elle est due à la portance du fuselage et de la dérive dans la direction transversale de l'avion, lorsque celui-ci est en dérapage. Son expression est donnée par l'équation \ref{eq:def_force_aero_laterale}.
+
+\begin{equation}
+    \vec{F_{y, \mathsf{aero}}} = \frac 1 2 \rho S_y V_{tas}^2 C_y y_a
+    \label{eq:def_force_aero_laterale}
+\end{equation}
+
+Le terme $S_y$ représente la surface projetée de l'avion sur le plan $(O_g z_b x_b)$. Le terme $C_y$ est le coefficient de force aérodynamique latérale. Il est principalement influencé par l'angle de dérapage. Pour de petits angles de dérapage, $C_y$ peut être considéré comme variant linéairement avec l'angle de dérapage. De la même manière que les coefficients de portance et de traînée, $C_y$ est également impacté par les conditions de vol et la configuration de l'avion.
+
+Les forces aérodynamiques peuvent aussi être exprimées dans le repère avion par des équations analogues aux équations \ref{eq:def_portance}, \ref{eq:def_trainee} et \ref{eq:def_force_aero_laterale}. Les coefficients aérodynamiques sont alors notés $C_X$, $C_Y$ et $C_Z$.
+
+\subsubsection{Moments au centre de gravité}
+
+Le poids ne génère aucun moment au centre de gravité. Sur la plupart des avions, la ligne de poussée passe près du centre de gravité, le bras de levier exercé par cette force est court et le moment généré par la poussée est modeste. Le moment de la poussée au centre de gravité sera donc négligé par rapport aux moments générés par les forces aérodynamiques.
+
+Les forces aérodynamiques génèrent un moment au centre de gravité, qui peut être exprimé dans le repère aérodynamique comme la somme d'un moment en roulis, d'un moment en tangage et d'un moment en lacet. Les conditions de vol et la configuration de l'avion influencent ces moments. Les surfaces de contrôle permettent de modifier ces moments afin de contrôler l'attitude de l'avion. Ces trois moments sont exprimés par les équations \ref{eq:def_moment_roulis}, \ref{eq:def_moment_tangage} et \ref{eq:def_moment_lacet}.
+
+\begin{align}
+    \vec{M_{x,\mathsf{aero}}} = L x_a = \frac 1 2 \rho S b V^2 C_l \label{eq:def_moment_roulis}        \\
+    \vec{M_{y,\mathsf{aero}}} = M x_a = \frac 1 2 \rho S \bar{c} V^2 C_m \label{eq:def_moment_tangage} \\
+    \vec{M_{z,\mathsf{aero}}} = N x_a = \frac 1 2 \rho S b V^2 C_n \label{eq:def_moment_lacet}
+\end{align}
+
+Les termes $b$ et $\bar{c}$ représentent respectivement l'envergure de l'avion et la corde moyenne des ailes. Les coefficients aérodynamiques en roulis, tangage et lacet sont notés $C_l$, $C_m$ et $C_n$. Les valeurs des moments en roulis, tangage et lacet sont notés $L$, $M$ et $N$.
+
+Les coefficients aérodynamiques en rotation sont influencés par les conditions de vol (Mach, angle d'incidence, angle de dérapage, etc.) et par la configuration (position des volets, sortie des trains d'atterrissage, surfaces de contrôle).
+
+Les ailerons sont des surfaces mobiles placées sur le bord de fuite des ailes. Ils sont utilisés pour générer un moment en roulis. Leur utilisation se fait de manière asymétrique. Un aileron s'abaisse ce qui augmente la portance de l'aile concernée, tandis que l'aileron opposé se lève pour diminuer la portance. Le différentiel de portance entre les deux ailes ainsi créé permet d'obtenir un couple selon l'axe $x_a$. Cela crée cependant un couple parasite selon $z_a$ appelé lacet inverse. En effet, l'abaissement de l'aileron augmente la trainée sur l'aile considérée, alors que la remontée de l'aileron opposé réduit sa traînée. Ce couple en lacet est "inverse", car il a lieu dans le sens opposé à la direction de virage souhaité. Le pilote doit alors utiliser la gouverne de direction pour limiter le dérapage de l'avion.
+
+Les spoilers asymétriques permettent aussi de générer un moment en roulis, sans obtenir l'effet de lacet inverse. Il s'agit de surfaces mobiles situées sur la partie supérieure des ailes. Ils sont déployés de manière asymétrique du côté où l'on souhaite rouler. Le déploiement d'un spoiler permet de réduire la portance de l'aile, le déploiement asymétrique crée alors un moment en roulis. Le déploiement augmente également la traînée de l'aile. Contrairement à l'effet des ailerons, la traînée augmente du côté où l'on souhaite rouler, le moment en lacet obtenu n'est donc pas inverse. L'utilisation conjointe des ailerons et spoilers asymétriques peut permettre d'obtenir un moment en roulis sans moment en lacet. Ils sont notamment utilisés sur les avions volant vite, car les ailerons sont moins efficaces à haute vitesse.
+
+La gouverne de direction est une surface mobile placée sur le bord de fuite de la dérive. Elle est utilisée pour générer un moment en lacet, généralement pour limiter le dérapage de l'avion. Son déplacement sur un côté crée une portance latérale. Cette portance a lieu avec un bras de levier par rapport au centre de gravité, ce qui crée un couple en lacet.
+
+Le stabilisateur en tangage ou empennage horizontal, permet d'obtenir l'équilibre de l'avion en tangage. La position du centre de gravité de l'avion dépend de la distribution des masses, tandis que le point d'application de la poussée des ailes varie selon l'incidence, le nombre de Mach et d'autres paramètres. Le stabilisateur en tangage permet de compenser le moment créé en générant une portance (ou une déportance) au niveau de l'empennage. L'angle du stabilisateur en tangage est souvent réglable afin de pouvoir adapter sa portance aux conditions de  vol.
+
+La gouverne de profondeur est une surface mobile placée sur le bord de fuite du stabilisateur en tangage. Elle permet de contrôler l'avion en tangage. Son déplacement permet d'augmenter ou de diminuer la portance du stabilisateur en tangage, et ainsi de créer un moment sur $y_a$.
+
+Ces surfaces de contrôle sont présentées dans la figure \ref{fig:schema_surfaces_controle}.
+
+\section{Simulation de vol}
+
+Il est possible de simuler un avion comme un solide indéformable en utilisant la connaissance des différentes forces s'appliquant sur lui. Cela nécessite de connaitre les coefficients aérodynamiques et la poussée en fonction des conditions de col et des commandes. Les données obtenues par simulation présentent l'avantage de comporter de nombreuses variables difficilement mesurables et de représenter un coût moindre que la réalisation de vols réels.
+
+\subsection{Moteur de simulation}
+
+\subsubsection{Principaux moteurs de simulation de vol disponibles}
+
+De nombreux simulateurs et modèles de la dynamique du vol existent. Le plus connu est Microsoft Flight Simulator. Il s'agit d'une série de jeux vidéo de simulation de vol, dont la dernière version \cite{MicrosoftFlightSimulator} est sortie en 2020. Ce simulateur est tourné vers le grand public avec une grande attention apportée aux graphismes, mais le réalisme est aussi au rendez-vous, avec des partenariats réalisés avec de grands constructeurs aéronautiques (Airbus, Boeing, Daher, etc.). Il s'agit cependant d'un code propriétaire fermé, qui ne peut donc pas être lu ou modifié. De même, l'enregistrement de variables lors de simulations est compliqué.
+
+Un autre simulateur grand public est X-plane \cite{XPlane}. Il est également très réaliste, avec notamment une version destinée à une utilisation professionnelle et agréée par la FAA (\textit{Federal Aviation Administration}, agence gouvernementale chargée des réglementations et des contrôles concernant l'aviation civile aux États-Unis). Il s'agit d'un logiciel propriétaire  et présente donc les mêmes limitations que Microsoft Flight Simulation quant à une utilisation pour la génération de données de vol.
+
+De même, RealFlight \cite{RealFlight} est un autre logiciel propriétaire, axé sur les avions de modélisme. Il présente les mêmes problèmes que les logiciels précédemment cités.
+
+FlightGear \cite{FlightGear} est un logiciel de simulation de vol en source ouverte. Il est possible de le modifier librement et l'ensemble des données générées peut être récupérées. La création d'un autopilote est possible, mais nécessite une communication entre FlightGear et le code de l'autopilote \cite{aschauer2015co} qui comporte des problématiques qui sont en dehors des objectifs de cette thèse.
+
+Robert F. Stengel propose un code de simulation d'avion à six degrés de liberté \cite{stengel2015mathematical}. Il s'agit d'un code MATLAB libre et en source ouverte, à destination de la recherche, bien commenté et facilement modifiable. Il comporte un modèle d'avion réaliste, se basant sur des mesures réalisées sur un avion réel en soufflerie \cite{soderman1971full}. Le choix s'est porté sur ce moteur de simulation en raison de son architecture modulaire et de sa conception claire, qui rendent le code aisément modifiable et extensible.
+
+\subsubsection{Présentation du moteur de simulation et des modifications effectuées}
+
+Le moteur de simulation de Robert F. Stengel est formulé sous la forme d'un système d'état, décrit par l'équation \ref{eq:systeme_detat_stengel}.
+
+\begin{equation}
+    \dot{X} = f(X, U, w_{\mathsf{perturbation}})
+    \label{eq:systeme_detat_stengel}
+\end{equation}
+
+Le vecteur $X$ représente l'état du système, $U$ représente le vecteur de commande et $w_{\mathsf{perturbation}}$ représente des perturbations. Le modèle de dynamique du système, représentée ici par $f$, est réalisée en deux temps. Premièrement, les coefficients aérodynamiques $C_x$, $C_y$, $C_z$, $C_l$, $C_m$, $C_n$ ainsi que la poussée $\mathcal T$ sont calculés par un modèle aérodynamique de l'avion. Puis, la dynamique du système est calculée en utilisant ces variables. Cette manière de faire permet d'adapter rapidement le code dès lors que l'on dispose d'un modèle aérodynamique d'un avion que l'on souhaite simuler.
+
+Étant donné un historique de commandes et de perturbations, l'évolution de l'état du système peut être déterminée à l'aide d'un intégrateur numérique. Celui utilisé dans le code est ODE15s, présent dans les fonctions de base de MATLAB.
+
+Le code initial de Robert F. Stengel est conçu pour une utilisation sur des durées de simulation courtes. La masse est supposée constante ainsi que la position des volets et des trains d'atterrissage. Le vecteur d'état de l'avion $X$ comporte la position de l'avion, sa position angulaire exprimée, sa vitesse et sa vitesse angulaire. Afin de simuler des vols plus longs, il est nécessaire d'avoir une transition sur la sortie et rentrée des volets et trains d'atterrissage et une évolution de la masse au cours du vol avec la consommation de carburant. Des variables représentant la position des volets, la position du train d'atterrissage et la masse de l'avion sont ajoutée à l'état du système. Le givrage faisant partie des anomalies étudiées dans le cadre de ces travaux, une variable représentant l'accumulation de givre sur l'avion est également ajoutée, elle est discutée en détails dans la partie \ref{section:anomalies_ajoutees_simulateur}. L'ensemble des variables du vecteur d'état de l'avion simulé est décrit par le tableau \ref{tab:variables_etat_avion_simule}.
+
+\begin{table}
+    \centering
+    \begin{tabular}{|c|c|c|}
+        \hline
+        Variable & Unité        & Description                                                                                                                       \\ \hline
+        $u$      &              & \multirow{3}{*}{\begin{tabular}{c}Vitesse de l'avion par rapport \\au sol exprimée dans\\le repère avion
+                                                      \end{tabular}}                           \\ \cline{1-1}
+        $v$      & $m.s^{-1}$   &                                                                                                                                   \\ \cline{1-1}
+        $w$      &              &                                                                                                                                   \\ \hline
+        $x$      &              & \multirow{3}{*}{\begin{tabular}{c}Position de l'avion par rapport\\à sa position initiale dans\\le repère terrestre\end{tabular}} \\ \cline{1-1}
+        $y$      & $m$          &                                                                                                                                   \\ \cline{1-1}
+        $z$      &              &                                                                                                                                   \\ \hline
+        $p$      &              & Taux de roulis                                                                                                                    \\ \cline{1-1} \cline{3-3}
+        $q$      & $rad.s^{-1}$ & Taux de tangage                                                                                                                   \\ \cline{1-1} \cline{3-3}
+        $r$      &              & Taux de lacet                                                                                                                     \\ \hline
+        $\phi$   &              & Angle de gîte                                                                                                                     \\ \cline{1-1} \cline{3-3}
+        $\theta$ & $rad$        & Angle d'assiette                                                                                                                  \\ \cline{1-1} \cline{3-3}
+        $\psi$   &              & Cap                                                                                                                               \\ \hline
+        $m$      & $kg$         & Masse de l'avion                                                                                                                  \\ \hline
+        $fl$     & $rad$        & Position des volets                                                                                                               \\ \hline
+        $ice$    & $ \% $       & Proportion de givrage sur l'avion                                                                                                 \\ \hline
+        $ge$     & $ \% $       & Position des trains d'atterrissage                                                                                                \\ \hline
+    \end{tabular}
+    \caption{Description des variables composant l'état de l'avion simulé}
+    \label{tab:variables_etat_avion_simule}
+\end{table}
+
+La vitesse de sortie et de rentrée des volets est de $3.8\degres/s$, soit une sortie ou rentrée complète en $10s$. Les trains d'atterrissage sortent et rentrent en $5s$. Le modèle aérodynamique de l'avion présente initialement des valeurs de coefficients aérodynamiques pour les volets et trains d'atterrissage sortis ou rentrés. Les coefficients aérodynamiques pour les positions intermédiaires sont obtenues par interpolation linéaire.
+
+La diminution de masse avec la consommation de carburant peut être exprimée par l'équation \ref{eq:conso_carburant_sfc}.
+
+\begin{equation}
+    \dot{m}_{fuel} = - c_{\mathcal T} \mathcal T
+    \label{eq:conso_carburant_sfc}
+\end{equation}
+
+Pour des conditions de vol données, la consommation de carburant varie linéairement avec la poussée des moteurs ($\mathcal T$). Le coefficient $c_{\mathcal T}$ est la consommation spécifique de carburant, en $kg.N^{-1}.s^{-1}$. Egbert Torenbeek propose une modélisation de la consommation spécifique en fonction de paramètres moteurs et du point de vol \cite{torenbeek2013synthesis}. Élodie Roux montre dans ses travaux de thèse que la consommation spécifique est une fonction croissante et quasiment linéaire du nombre de Mach \cite{roux2005pour}. Des valeurs de consommation spécifique peuvent être trouvées dans les annexes du livre de Tarit Bose \cite{bose2012engine}. Le moteur correspondant à l'avion simulé est le CJ610-4 et a une consommation spécifique maximale $C_{\mathcal T max} = 28.04mg.N^{-1}.s^{-1}$. Il s'agit d'un turboréacteur à simple flux. D'après les travaux d'Élodie Roux, la consommation spécifique de ce type de turboréacteurs varie peu avec l'altitude. La consommation spécifique est modélisée par l'équation \ref{eq:sfc_en_fonction_de_mach} dans le simulateur, proche de l'évolution avec le nombre de Mach décrite par Élodie Roux.
+
+\begin{equation}
+    C_{\mathcal T}(Mach) = C_{\mathcal T max} (0.8 + 0.2 Mach)
+    \label{eq:sfc_en_fonction_de_mach}
+\end{equation}
+
+Les variables du vecteur de commande de l'avion sont décrites dans le tableau \ref{tab:variables_commande_avion_simule}. Les seules modifications par rapport au code initial est la modification des commandes liées aux volets et à la position des trains d'atterrissage. Elles représentent leurs positions dans le code de Robert Stengel alors qu'elles représentent ici l'ordre qui leur est donné (rentrés/sortis). Leur position est décrite dans l'état de l'avion, et varie de manière continue.
+
+\begin{table}
+    \centering
+    \begin{tabular}{|c|c|c|}
+        \hline
+        Variable & Unité   & Description                                                                                    \\ \hline
+        $dEr$    & $rad$   & \begin{tabular}{c}Gouverne de profondeur,\\positif : bord de fuite vers le bas \end{tabular}   \\ \hline
+        $dAr$    & $rad$   & \begin{tabular}{c}Aileron, positif : bord de\\fuite gauche vers le bas \end{tabular}           \\ \hline
+        $dRr$    & $rad$   & \begin{tabular}{c}Gouverne de direction,\\positif : bord de fuite vers la gauche \end{tabular} \\ \hline
+        $dT$     & $ \% $  & Position de la manette des gaz                                                                 \\ \hline
+        $dASr$   & $rad$   & Spoiler asymétriques                                                                           \\ \hline
+        $dSr$    & $rad$   & Stabilisateur en tangage                                                                       \\ \hline
+        $dGe$    & Booléen & Sortie du train d'atterrissage                                                                 \\ \hline
+    \end{tabular}
+    \caption{Description des variables composant la commande de l'avion simulé}
+    \label{tab:variables_commande_avion_simule}
+\end{table}
+
+\subsection{Anomalies ajoutées}
+\label{section:anomalies_ajoutees_simulateur}
+
+Deux types d'anomalies sont ajoutés dans les données : des turbulences et du givrage. Il s'agit de situations dangereuses parmi les plus fréquentes en aviation. Elles représentaient à elles deux plus de deux tiers des incidents dus à des causes météorologiques entre 2009 et 2018 pour les avions non commerciaux dans les données de l'ASRS (Aviation Safety Reporting System) \cite{long2022analysis}.
+
+Les turbulences peuvent causer des chutes d'objets ou de personnes, occasionnant des blessures, et générer de la fatigue dans la structure de l'avion \cite{reytier2012generation}. Il peut être nécessaire d'effectuer des opérations de maintenance et de vérification spécifique après un certain nombre de vols. La connaissance de l'historique des contraintes subies par l'avion à l'aide de la détection des turbulences en vol peut permettre d'adapter au mieux le plan de maintenance et ainsi en réduire le coût.
+
+Le givrage réduit les performances de l'avion et ses marges de sécurité. Il représente une faible part parmi la totalité des incidents en aviation, seulement 1.3\% entre 1988 et 2003, mais les accidents ont souvent des conséquences graves. Le givrage est surreprésenté dans les accidents fatals : 4.5\% des décès en aviation sont liés au givrage \cite{jones2008subsonic}. Même si des capteurs de givrage existent sur les avions commerciaux, pouvoir les détecter rapidement à l'aide d'autres méthodes permet d'ajouter de la redondance et ainsi d'améliorer la sécurité de l'avion.
+
+\subsubsection{Turbulence}
+
+En aéronautique, une turbulence est un évènement atmosphérique affectant la régularité du déplacement d'un avion. Elle peut être due à du cisaillement des vents, ou des vents ascendants ou descendants. Contrairement à la notion de turbulence en mécanique des fluides, la turbulence en aéronautique ne nécessite pas de changements de vitesse de l'air en un point donné. Les turbulences aéronautiques sont généralement dues au passage de l'avion dans des zones ayant des vitesses d'air différentes. Une turbulence aérodynamique peut donc avoir lieu alors que l'avion vol dans un flux d'air laminaire.
+
+Les turbulences peuvent être dues à plusieurs causes. Les ascendances thermiques sont dues à la chaleur du sol lorsque le temps est beau. Elles ont lieu à basse altitude. Les turbulences convectives sont liées aux courants présents dans les nuages, et ont lieu dans ou à proximité des nuages. Le relief peut générer des ondes orographiques lorsque le vent les rencontre. Il s'agit d'ondes de vent, comportant des courants ascendants et descendants, illustrées figure \ref{fig:ondes_orographiques}. Elles peuvent générer des turbulences très sévères à basse altitude ("rotor") et des turbulences modérées à fortes en altitude. Les \textit{courant-jet}, à haute altitude, peuvent générer de forts cisaillements de vent. Il s'agit de turbulences dites en air-clair (\textit{clear air turbulence}) car elles ne sont pas rendues visibles par des nuages associés. Enfin, les turbulences de sillage sont liées au passage d'un autre avion, surtout au décollage ou à l'atterrissage.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.6\textwidth]{src/chapitre 2/figures/Vol_d_onde.pdf}
+    \caption{Ondes orographiques, illustration par Dake (\url{wikipedia.org/wiki/Onde_orographique}). Le passage de l'avion de zones d'ascendances à des zones de courants descendants (et inversement) génère des turbulences.}
+    \label{fig:ondes_orographiques}
+\end{figure}
+
+Plusieurs modèles existent pour modéliser les turbulences aéronautiques. Les plus utilisés sont ceux de Dryden \cite{dryden1944} et de Von Karman \cite{vonKarman1938}. Ils sont normalisés par la documentation du département américain à la défense \cite{dod1997milhdbk1797}. Celui utilisé ici est le modèle de Von Karman, comme recommandé par le département américain à la défense. Il définit des spectres de la turbulence par les équations \ref{eq:von_karman_spectrum}.
+
+\begin{equation}
+    \begin{aligned}
+        \Phi_{u}(\omega) & = \frac{2 \sigma_u^2 L_u}{\pi V \left(1 + \left(1.339L_u \omega / V \right)^2 \right)^{5/6}}                                                                    \\
+        \Phi_{v}(\omega) & = \frac{2 \sigma_v^2 L_v \left(1 + \frac 8 3 \left(2.678 L_v \omega / V \right)^2 \right)}{\pi V \left(1 + \left(2.678 L_v \omega / V \right)^2 \right)^{11/6}} \\
+        \Phi_{w}(\omega) & = \frac{2 \sigma_w^2 L_w \left(1 + \frac 8 3 \left(2.678 L_w \omega / V \right)^2 \right)}{\pi V \left(1 + \left(2.678 L_w \omega / V \right)^2 \right)^{11/6}}
+    \end{aligned}
+    \hspace{20pt}
+    \begin{aligned}
+        \Phi_{p}(\omega) & = \frac{0.8 \sigma_w^2 \left(\frac{\pi L_w}{2 b}\right)^{1/3}}{2 V L_w \left(1 + \left(\frac{4 b \omega}{\pi V}\right)^2 \right)} \\
+        \Phi_q(\omega)   & = \frac{\left(\omega / V \right)^2}{1 + \left(\frac{4 b \omega}{\pi V} \right)^2} \Phi_w(\omega)                                  \\
+        \Phi_{r}(\omega) & = \frac{\left( \omega / V \right)^2}{1 + \left( \frac{3 b \omega}{\pi V} \right)^2} \Phi_v(\omega)
+    \end{aligned}
+    \label{eq:von_karman_spectrum}
+\end{equation}
+
+Les densités spectrales de puissance de la turbulence en translation sont donnés par $\Phi_u$, $\Phi_v$ et $\Phi_w$. Celles en rotation par $\Phi_p$, $\Phi_q$ et $\Phi_r$. $\omega$ représente la pulsation en $rad.s^{-1}$. $V$ représente la vitesse de l'avion par rapport à l'air. $b$ représente l'envergure de l'avion. $L_u$, $L_v$ et $L_w$ sont les longueurs caractéristiques de la turbulence et $\sigma_u$, $\sigma_v$ et $\sigma_w$ sont les amplitudes des turbulences. Leurs évolutions avec l'altitude et l'intensité des turbulences est décrite par les spécifications militaires. Quatre intensités de turbulence existent : pas de turbulences, turbulences légères, turbulences modérées et turbulences sévères. Lorsque l'intensité correspond à une absence de turbulences, l'amplitude des turbulences n'est pas nulle, mais simplement réduite.
+
+Pour les simulations, les turbulences sont générées en avance à l'aide d'un code python, également présent dans le code mis à disposition \cite{simulation_code}. Les turbulences étant définies par leur spectre, il est compliqué de les générer à la volée dans le code de simulation. Les vols sont divisés en différents intervalles. Pour chaque intervalle, l'altitude moyenne et la vitesse moyenne sont utilisés afin de déterminer le spectre des turbulences pour l'intervalle. Les valeurs de turbulence pour l'intervalle sont ensuite calculées en effectuant une transformée de Fourier inverse. Dans le but d'assurer la continuité des turbulences, les transitions d'un intervalle à un autre sont réalisées de manière graduelle, avec une interpolation linéaire sur trois secondes lors des transitions.
+
+Les turbulences ainsi générées représentent six variables ($u_{\mathsf{turb}}$, $v_{\mathsf{turb}}$, $w_{\mathsf{turb}}$, $p_{\mathsf{turb}}$, $q_{\mathsf{turb}}$, $r_{\mathsf{turb}}$) à une fréquence de 40 Hz. Un exemple de l'évolution de $w_{\mathsf{turb}}$ est illustré par la figure \ref{fig:exemple_turbulence}. Les variables $u_{\mathsf{turb}}$, $v_{\mathsf{turb}}$ et $w_{\mathsf{turb}}$ représentent chacune une composante de la vitesse de l'air par rapport au sol.  Elles sont intégrées dans la simulation par le calcul de la vitesse de l'avion par rapport à l'air au travers de l'équation \ref{eq:V_avion_air_sol}.
+
+\begin{equation}
+    \vec{V}(\mathsf{avion/air}) = \vec{V}(\mathsf{avion/sol}) + \vec{V}(\mathsf{sol/air})
+    \label{eq:V_avion_air_sol}
+\end{equation}
+
+Les variables $p_{\mathsf{turb}}$, $q_{\mathsf{turb}}$, $r_{\mathsf{turb}}$ représentent une perturbation en rotation, due à un différentiel de vitesse de l'air entre les deux ailes ou entre le nez et la queue de l'appareil. L'influence de ces perturbations est prise en compte en ajoutant $p_{\mathsf{turb}}$, $q_{\mathsf{turb}}$, $r_{\mathsf{turb}}$ respectivement à $p$, $q$ et $r$ dans le calcul des coefficients aérodynamiques.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 2/figures/turbulence_example_w_fr.pdf}
+    \caption{Exemple de l'évolution de la composante verticale de la turbulence lors d'une turbulence modérée}
+    \label{fig:exemple_turbulence}
+\end{figure}
+
+Les turbulences représentent un total de 5\% du temps de vol dans les données simulées.
+
+\subsubsection{Givrage}
+
+Le givrage est l'accumulation de glace sur l'avion, sous une forme plus ou moins dense. Il peut être dû à une pluie verglaçante avant le décollage, un vol à travers de la neige ou de la grêle, ou en rencontrant des gouttelettes d'eau en surfusion. C'est ce dernier cas qui est le plus courant \cite{cao2018aircraft}. La surfusion est l'état d'un fluide resté liquide à une température inférieure au point de fusion. Pour se solidifier à $0^\circ$C, l'eau a besoin d'un noyau glacigène. Ceux-ci sont peu présents dans l'air entre $0^\circ$C et $-12^\circ$C/$-15^\circ$C. Les gouttelettes d'eau peuvent donc rester liquides dans les nuages malgré des températures négatives. Au contact de l'avion, ces gouttelettes se solidifient et s'accumulent sur les surfaces touchées. Le Contenu en Eau Liquide (CEL ou LWC en anglais) représente la quantité d'eau liquide présente dans un $m^3$ d'air. Cette quantité influence la rapidité avec laquelle le givre s'accumule sur l'avion.
+
+Selon les conditions, le givrage associé peut être plus ou moins sévère \cite{cao2015aircraft}.
+\begin{itemize}
+    \item Si La température est très froide ($-15^\circ$C/ $-20^\circ$C), les gouttelettes surfondues représentent une faible part de l'eau rencontrée par l'avion. Elles congèlent rapidement lors du contact avec l'avion et emprisonnent beaucoup d'air. Le givre associé est friable et fragile. Il s'accumule en pointe sur les parties exposées et progresse vers l'avant. Il s'agit du givre blanc, généralement peu à moyennement sévère.
+    \item Si la température est proche de $0^\circ$C (mais toujours négative), l'eau rencontrée par l'avion est en grande partie surfondue. Les gouttelettes surfondues rencontrées ne gèlent pas instantanément, mais s'étalent sur les surfaces avant de geler. Le givre peut ainsi s'accumuler en dehors des zones exposées de l'avion. Ce givre est appelé givre dur ou givre clair, avec des conséquences modérées à sévères.
+    \item Dans les nuages dans lesquels les conditions sont hétérogènes, le givrage peut être un mélange entre une glace dure et transparente et des parties blanches friables. Le givrage est appelé givre mixte et est souvent de même sévérité que le givre dur.
+    \item Lorsque l'avion traverse une zone de pluie givrante ou de bruine givrante, les gouttes sont plus grosses, et le givrage peut toucher tout l'avion. Le givrage est appelé verglas et est généralement sévère.
+\end{itemize}
+
+De nombreuses études permettent d'évaluer l'influence du givrage sur les performances de l'avion. Les valeurs de baisse de performance varient selon les études, le type de givrage considéré et la durée d'exposition au givrage, mais les principaux effets du givrage sont les suivants :
+\begin{itemize}
+    \item une baisse du coefficient de portance pour les angles d'incidence auxquels l'aile n'est pas en décrochage. Les valeurs maximales de baisse varient de 8\% \cite{ranaudo1986measurement} à 35\% \cite{politovich1996response},
+    \item une augmentation significative du coefficient de traînée. Les valeurs maximales d'augmentation présentes dans la littérature varient entre 50\% \cite{ranaudo1986measurement} et 230\% \cite{politovich1996response},
+    \item une diminution de l'angle d'incidence critique, c'est-à-dire l'angle d'incidence pour lequel l'avion décroche.
+\end{itemize}
+
+La diminution de l'angle d'incidence critique ainsi que la réduction du coefficient de portance avant le décrochage diminuent significativement le coefficient de portance maximal. La réduction de l'angle d'attaque critique augmente également la vitesse minimale de l'avion avant décrochage.
+
+Dans le but de réduire le risque dû au givrage en vol, des stratégies d'anticipation, d'évitement, de détection et d'action correctives sont généralement mises en œuvre. En amont du vol, un produit contre le givrage peut être appliqué \cite{louchez1998physical}, ou des matériaux spéciaux peuvent être utilisés pour empêcher la formation du givrage \cite{huang2019survey}. Le plan de vol peut être adapté pour limiter l'exposition aux conditions givrantes. En vol, la formation du givre est généralement anticipée par les conditions de vol ou détectée par des capteurs dédiés. Des systèmes de dégivrage peuvent alors être activés pour protéger l'appareil. Le dégivrage peut alors être réalisé par chauffage \cite{yaslik1992three} (électrique ou air chaud prélevé dans les moteurs), par gonflage de boudins souples de bords d'attaque \cite{albright1981evaluation}, à l'aide d'ultrasons \cite{budinger2016ultrasonic}, par diffusion d'antigivre \cite{goraj2004overview} ou encore par vibration \cite{budinger2021electromechanical}.
+
+Dans le cadre du simulateur, les modifications de traînée et de portance sont calquées sur l'article de Ranaudo et al. \cite{ranaudo1986measurement}. Cet article présente plusieurs courbes de coefficients de traînée et de portance dans différentes situations de givrage, en accélération et en décélération.
+
+Pour les angles d'incidence observés lors des mesures, les variations des coefficients de traînée et de portance peuvent être décrits par les équations \ref{eq:relation_coef_portance_alpha} et \ref{eq:relation_coef_trainee_portance}. L'article de Ranaudo et al. \cite{ranaudo1986measurement} s'appuie sur des mesures réalisées sur un avion à hélice. Le cas le plus proche des avions à turboréacteur est le cas de la décélération pour ne pas avoir l'effet de soufflage de voilure. Dans ce cas, les paramètres des coefficients aérodynamiques évoluent de la manière suivante : $C_{z0}$ diminue de 6\%, $C_{z \alpha}$ diminue de 8\%, $C_{x0}$ augmente de 40\% et $\kappa_{C_x}$ augmente de 78\%. Les mêmes valeurs sont retenues pour simuler le givrage maximal dans le simulateur. Un paramètre $ice$ dans l'état de l'avion exprime l'accumulation de glace sur l'appareil. Sa valeur varie entre 0 (aucun givrage) et 1 (givrage maximum). L'évolution des paramètres des coefficients dynamiques est présentée dans les équations \ref{eq:evol_Cx0_ice}, \ref{eq:evol_eps_ice}, \ref{eq:evol_Cz0_ice}, \ref{eq:evol_Czalpha_ice}.
+
+\begin{align}
+    C_{x0}       & = C_{x0,\, \mathsf{no\,ice}} (1+0.4 ice) \label{eq:evol_Cx0_ice}           \\
+    \kappa_{C_x} & = \kappa_{C_x, \, \mathsf{no\,ice}} (1+0.78 ice) \label{eq:evol_eps_ice}   \\
+    C_{z0}       & = C_{z0, \, \mathsf{no\,ice}} (1 -0.06 ice) \label{eq:evol_Cz0_ice}        \\
+    C_{z \alpha} & = C_{z \alpha,\,\mathsf{no\,ice}} (1-0.08 ice) \label{eq:evol_Czalpha_ice}
+\end{align}
+
+La diminution de l'angle d'incidence critique n'est pas pris en compte dans le simulateur, car le but de la simulation n'est pas de simuler le décrochage, mais de détecter le givrage avant qu'il ne devienne dangereux. L'angle d'incidence maximum obtenu en vol est de $8.8^\circ$, ce qui conforte l'hypothèse que la modélisation de la réduction d'angle d'incidence critique n'est pas nécessaire. Lors des simulations, le givrage s'accumule linéairement jusqu'à atteindre le givrage maximum en une minute, puis le givrage est maximal pendant deux minutes et enfin le dégivrage se réalise en une minute. Trois épisodes de givrage sont présents par vol.
+
+\subsection{Plans de vol}
+
+Afin de générer des données avec des trajectoires de vol réalistes, des données issues de vols réels sont utilisées. Les données sont issues de Safire+, le Service Français des Avions Instrumentés pour la Recherche en Environnement \cite{safiredataset}. Les vols utilisés sont ceux de la campagne de mesure "Meghatropique", réalisés avec un Falcon 20. La campagne comporte 22 vols pour une durée totale de 52 heures de vol. Les variables utilisées pour définir les plans de vol sont le cap de l'avion, la vitesse par rapport à l'air et l'altitude. L'objectif n'étant pas une trajectoire identique à celle de l'avion de mesure, mais simplement une trajectoire réaliste, la position de l'avion n'est pas considérée dans le plan de vol.
+
+\subsection{Contrôle de l'avion en vol}
+
+Le code original de Robert Stengel permet de simuler l'avion pour des commandes de vol données. Pour le suivi de plan de vol, il est nécessaire de réaliser un contrôle de l'avion pour déterminer les commandes à appliquer. Des méthodes existent afin de contrôler l'avion sous la forme d'un autopilote. Elles se basent généralement sur une modélisation de la dynamique de l'avion. Les lois linéaires (PID, LQR) sont les plus faciles à mettre en œuvre, mais elles sont peu robustes aux incertitudes et aux changements de point de fonctionnement \cite{cook2012flight}. Des méthodes plus élaborées existent, comme la commande robuste \cite{ackermann2002robust} ou la commande adaptative \cite{hovakimyan2010L1}. Le contrôle n'étant pas le sujet de cette thèse, le contrôle choisi a été à base de PID, simple à mettre en œuvre. Le choix des gains a été réalisé par une méthode d'optimisation afin d'obtenir un contrôleur fonctionnant sur l'ensemble du domaine de vol.
+
+Le contrôle a été réalisé en découplant les boucles de contrôle de l'altitude (figure \ref{fig:schema_controle_altitude}), de la vitesse (figure \ref{fig:schema_controle_vitesse}) et de direction (figure \ref{fig:schema_controle_route}). Les commandes de trains d'atterrissage et de sortie des volets sont réalisés en fonction de la vitesse et de l'altitude de l'avion. La sortie des trains d'atterrissage est commandée dès que l'avion est en dessous de 250m, sinon la commande est de les rentrer. Les volets sont commandés pour être sortis en dessous de 400m ou en dessous de 75 $m.s^{-1}$, rentrés sinon.
+
+\subsubsection{Architecture des différents contrôleurs}
+
+Le contrôle de la vitesse est réalisé en commandant la puissance moteur avec un contrôleur PID. La sortie du PID est limitée à des valeurs comprises entre 0\% et 100\%. Un schéma du contrôleur est présenté dans la figure \ref{fig:schema_controle_vitesse}. Les valeurs retenues pour les gains du contrôleur sont $K_p = 0.0531$, $K_i = 0.0420$ et $K_d = 0$.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 2/figures/controle_vitesse.pdf}
+    \caption{Contrôle de la vitesse à l'aide de la commande des gaz}
+    \label{fig:schema_controle_vitesse}
+\end{figure}
+
+Le contrôle de l'altitude est réalisé en deux étapes. Dans un premier temps, l'erreur d'altitude et la vitesse permettent de définir un angle de pente cible. Le stabilisateur en tangage et la gouverne de profondeur sont ensuite utilisés afin d'atteindre cet angle de pente. La boucle de contrôle complète est décrite par la figure \ref{fig:schema_controle_altitude}. La commande d'angle de pente est déterminée par un PID prenant en entrée l'erreur d'altitude. L'erreur d'altitude est limitée à 500m. La pente cible est limitée à $-20^\circ/20^\circ$, ainsi que de manière à ne pas dépasser un angle d'incidence de $13^\circ$ afin de ne pas risquer le décrochage. Un PID permet d'obtenir la commande des ailerons à l'aide de l'erreur d'angle de pente. L'effet des surfaces portantes étant proportionnel à $V^2$, la commande de gouverne de profondeur est rendue proportionnelle à $1/V^2$. La position du stabilisateur en tangage est définie par une intégration lente de la commande de la gouverne de profondeur. Les gains du PID contrôlant l'altitude sont $K_p = 4.686 \times 10^{-4}$, $K_i = 4 \times 10^{-6}$ et $K_d = 1.565 \times 10^{-4}$. Ceux du PID contrôlant l'angle de pente sont $K_p = 1845.3$, $K_i = 61.1$, $K_d = 20.26$.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 2/figures/altitude_control_fr.pdf}
+    \caption{Contrôle de  l'altitude à l'aide de la gouverne de profondeur et du stabilisateur}
+    \label{fig:schema_controle_altitude}
+\end{figure}
+
+La variable contrôlée pour la direction est l'angle de route. Son contrôle est également réalisé en deux étapes. Un angle de roulis cible est d'abord déterminé avec l'erreur de route. Le roulis cible est ensuite atteint à l'aide des ailerons. Le roulis cible est limité à $30^\circ$. Les spoilers asymétriques ne sont pas utilisés pour plus de simplicité. Comme pour le contrôle de l'altitude, la commande des ailerons est rendue proportionnelle à $1/V^2$ pour que le moment en roulis créé soit indépendant de la vitesse de l'avion. Le PID contrôlant la route a comme gains $K_p = 2.7059$, $K_i = 0$ et $K_d = 0.0939$. Celui contrôlant le roulis a pour gains $K_p = 3296$, $K_i = 0$ et $K_d = 4172$. Le schéma du contrôleur est présenté en figure \ref{fig:schema_controle_route}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 2/figures/controle_direction.pdf}
+    \caption{Contrôle de la route à l'aide des ailerons}
+    \label{fig:schema_controle_route}
+\end{figure}
+
+La gouverne de direction est utilisée pour limiter le dérapage de l'avion. L'angle de dérapage cible est de $0^\circ$. Le contrôle est réalisé à l'aide d'un contrôleur PID. De la même manière que pour les autres gouvernes, la commande est rendue proportionnelle à $1/V^2$. Les gains du PID sont $K_p = 288055$, $K_i = 138267$ et $K_d = 9628$. Le contrôle est décrit en figure \ref{fig:schema_controle_derapage}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 2/figures/controle_derapage.pdf}
+    \caption{Contrôle du dérapage à l'aide de la gouverne de direction}
+    \label{fig:schema_controle_derapage}
+\end{figure}
+
+\subsubsection{Optimisation des gains des contrôleurs}
+
+La performance du contrôle et la stabilité de l'avion contrôlé dépendent des valeurs des gains des PID utilisés. Ceux-ci ont été optimisés à l'aide d'un algorithme génétique. Il s'agit d'une méthode permettant d'approximer une solution à un problème d'optimisation en appliquant le principe de sélection naturelle \cite{de1988learning}. Plusieurs variantes existent, mais le principe reste identique. De nombreux jeux de paramètres du problème d'optimisation sont créés, ils représentent la population initiale. De manière itérative, les individus de la population sont évalués. Une sélection des individus est réalisée à l'aide de leur évaluation. La population est complétée par croisement et mutation des individus sélectionnés. Cet algorithme est présenté dans la figure \ref{fig:schema_algo_génétique}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.4\textwidth]{src/chapitre 2/figures/algo_genetique.pdf}
+    \caption{Algorithme génétique utilisé pour l'optimisation des gains des contrôleurs}
+    \label{fig:schema_algo_génétique}
+\end{figure}
+
+Dans le cadre de l'optimisation des gains des contrôleurs PID, les individus représentent chacun des jeux de paramètres des contrôleurs et les gènes sont les gains des contrôleurs. La sélection est réalisée en gardant systématiquement le meilleur individu, et en gardant les autres individus avec une probabilité proportionnelle à l'inverse du coût associé à chaque individu. Les mutations sont effectuées en modifiant les gènes des individus avec une probabilité 0.8, par ajout d'une variable aléatoire suivant une loi normale centrée. L'écart type de cette loi est pris à 10\% de la valeur du gène obtenue après une première optimisation. Aucun croisement n'est réalisé dans cette implémentation d'optimisation génétique.
+
+Le coût pour chacun des individus est déterminé comme une somme coefficientée de différentes fonctions à minimiser. Ceux-ci sont calculés sur plusieurs courtes simulations (deux minutes) à des vitesses et masses différentes. La réalisation de simulations à différentes masses permet de s'assurer de la stabilité des contrôleurs dans différentes configurations. Ces coûts sont :
+\begin{itemize}
+    \item l'intégrale de l'erreur sur la durée de simulation,
+    \item le temps de réponse à 63\%. Le choix de 63\% correspond à la constante de temps pour un système du premier ordre et permet une meilleure convergence qu'un temps de réponse pour une valeur plus élevée,
+    \item le dépassement relatif,
+    \item la vitesse maximale de la commande,
+    \item l'intégrale de la valeur absolue des modifications de la commande. Cela permet de pénaliser les commandes oscillantes.
+\end{itemize}
+
+Après avoir trouvé par essai-erreur des valeurs permettant une stabilité de l'avion, les différents PID du contrôleur ont été optimisés dans l'ordre suivant :
+\begin{itemize}
+    \item contrôle de la vitesse,
+    \item contrôle de l'angle de gîte,
+    \item contrôle de l'angle de route,
+    \item contrôle du dérapage,
+    \item contrôle de l'angle de pente,
+    \item contrôle de l'altitude.
+\end{itemize}
+
+\subsection{Boucle de simulation}
+
+La boucle de simulation est présentée en figure \ref{fig:boucle_simulation}. La simulation est initialisée à l'instant du décollage. L'état initial et les commandes initiales de l'avion sont choisis de sorte qu'à l'instant initial, l'avion soit en vol horizontal à la vitesse, à l'altitude et au cap du plan de vol. Les volets et les trains d'atterrissage sont sortis. Puis, à une fréquence de 20 Hz, les commandes sont mises à jour avec les contrôleurs et l'état de l'avion calculé par intégration numérique depuis l'état précédent. Les anomalies sont intégrées dans la simulation en influençant le moteur de simulation. Un schéma des interactions entre les différents éléments du simulateur est présenté en figure \ref{fig:interactions_figures}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.4\textwidth]{src/chapitre 2/figures/boucle_simulation.pdf}
+    \caption{Boucle de simulation des données de vol}
+    \label{fig:boucle_simulation}
+\end{figure}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=.8\textwidth]{src/chapitre 2/figures/graphical_abstractfr.pdf}
+    \caption{Interactions des différents éléments du simulateur}
+    \label{fig:interactions_figures}
+\end{figure}
+
+\subsection{Données obtenues}
+
+Lors des simulations, un grand nombre de variables sont enregistrées afin de pouvoir s'adapter au maximum d'applications possibles. Les variables enregistrées sont : l'état de l'avion, la commande appliquée ainsi que les variables intermédiaires des contrôleurs, les propriétés de l'avion et de l'environnement et des variables utilisées par le moteur de simulation (notamment les coefficients aérodynamiques). L'ensemble de ces variables est détaillé en annexe \ref{annexe:details_variables_simulation}. Les simulations de tous les vols sont réalisées dans plusieurs conditions : sans aucune anomalies, avec uniquement un type d'anomalies et avec du givrage et des turbulences.
+
+\section{Conclusion}
+
+Ce chapitre présente des éléments de mécanique du vol nécessaires à la compréhension de ces travaux, ainsi qu'un simulateur de vol, utilisé pour générer les données d'évaluation des modèles proposés. Le choix d'évaluer les modèles sur des données synthétiques a été fait dans un but de mieux maîtriser les phénomènes présents dans les données. Le simulateur proposé repose sur le moteur de simulation de Robert Stengel, modélisant fidèlement la dynamique du vol. Un contrôle de l'aéronef est réalisé en découplant les commandes de vitesse, d'altitude et de direction. Des simulations sont réalisées en suivant des plans de vols basés sur des vols réels. Deux types d'anomalies sont introduits : des turbulences, conformes aux normes de certification aéronautique, ainsi que des phénomènes de givrage, reproduisant des effets observés en conditions réelles sur un avion. Afin de contribuer à une science ouverte et reproductible, les données et le code les générant sont mis en libre accès \cite{dampeyrou_2025_14906230, simulation_code}, et sont décrits dans un article dédié \cite{dampeyrou2025simulation} publié dans une revue à comité de lecture.

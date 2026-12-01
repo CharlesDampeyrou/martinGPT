@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# martinGPT : index vectoriel et notes de travail
+data/
+scratch/

@@ -1,0 +1,16 @@
+\label{annexe:details_variables_inertie}
+
+Les variables $C_1$ à $C_9$ utilisées dans les équations de la dynamique de l'avion dans le chapitre \ref{chap:ekf-hinf} sont définies de la manière suivante :
+
+\begin{align}
+    C_1 & =\frac{-I_{xz}(I_{yy}-I_{xx}-I_{zz})}{I_{xx}I_{zz}-I_{xz}^2}  \\
+    C_2 & =\frac{I_{xz}^2+I_{zz}(I_{zz}-I_{yy})}{I_{xx}I_{zz}-I_{xz}^2} \\
+    C_3 & =\frac{I_{zz}}{I_{xx}I_{zz}-I_{xz}^2}                         \\
+    C_4 & =\frac{I_{xz}}{I_{xx}I_{zz}-I_{xz}^2}                         \\
+    C_5 & =\frac{I_{zz}-I_{xx}}{I_{yy}}                                 \\
+    C_6 & =1/I_{yy}                                                     \\
+    C_7 & =-I_{xz}/I_{yy}                                               \\
+    C_8 & =\frac{I_{xz}^2+I_{xx}(I_{xx}-I_{yy})}{I_{xx}I_{zz}-I_{xz}^2} \\
+    C_9 & =\frac{I_{xx}}{I_{xx}I_{zz}-I_{xz}^2}                         \\
+    %\Gamma=I_{xx}I_{zz}-I_{xz}^2
+\end{align}
